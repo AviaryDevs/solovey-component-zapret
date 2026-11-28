@@ -98,6 +98,22 @@ func TestPinnedEngineValidatesProfiles(t *testing.T) {
 		}
 		validateEngineArgs(t, root, argv)
 	})
+	t.Run("managed-inline-blob-engine-limit", func(t *testing.T) {
+		const inlineLimit = 16 << 10
+		catalog, draft := namedBlobBudgetFixture(1, inlineLimit)
+		record, err := catalog.SealDraft(draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv, err := record.Definition.Compile(root, 401, 0x120000, 0x40000000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output := validateEngineArgs(t, root, append([]string{"--debug"}, argv...))
+		if !strings.Contains(output, "read 16384 bytes from hex string") {
+			t.Fatalf("expected the pinned engine to load the complete inline blob:\n%s", output)
+		}
+	})
 	t.Run("zapretgui-package", func(t *testing.T) {
 		validatePresetEngine(t, root, PresetInput{Format: "zip", Content: guiPackageFixture(t, guiFixturePreset, "standalone", nil)})
 	})
@@ -476,7 +492,7 @@ add rule inet zapret_circular_fixture output oifname "lo" tcp sport %d ct mark 0
 	t.Log("native Circular ran the selected managed callback after its prelude; both peer requests were intact")
 }
 
-func validateEngineArgs(t *testing.T, root string, argv []string) {
+func validateEngineArgs(t *testing.T, root string, argv []string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -487,4 +503,5 @@ func validateEngineArgs(t *testing.T, root string, argv []string) {
 		t.Fatalf("nfqws2 dry-run: %v\n%s", err, out)
 	}
 	t.Logf("nfqws2 dry-run:\n%s", out)
+	return string(out)
 }

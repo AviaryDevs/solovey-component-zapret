@@ -20,7 +20,7 @@ export default { zapretCatalog: {
   noLists: 'No shared lists', listID: 'List ID', listKind: 'List type', listEntries: 'Entries', useList: '{field}: shared list',
   hostListKind: 'HostList', ipSetKind: 'IPSet',
   sharedBlobs: 'Shared QUIC blobs', newBlob: 'New QUIC blob', editBlob: 'Edit QUIC blob', deleteBlob: 'Delete QUIC blob',
-  noBlobs: 'No shared blobs', blobID: 'Blob ID', blobHex: 'Hexadecimal bytes (up to 1200 bytes)', blobSize: '{count} bytes',
+  noBlobs: 'No shared blobs', blobID: 'Blob ID', blobHex: 'Hexadecimal bytes (up to 16 KiB)', blobDelivery: 'The selected path MTU can limit datagram delivery.', blobSize: '{count} bytes',
   quicBlob: 'QUIC decoy blob', defaultBlob: 'Pinned engine default',
   assetScope: 'Local file paths are not admitted. Shared QUIC blobs and Lua execution require separate Host permissions.',
   lua: {

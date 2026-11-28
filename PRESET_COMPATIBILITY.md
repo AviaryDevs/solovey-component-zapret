@@ -89,7 +89,7 @@ compared in source. No strategy, probe or network setting was activated.
 | Definition and packet scope | Activated definitions share the authenticated broker request byte and JSON shape budgets with the rest of the selected batch. Scopes of up to 64 ports retain the legacy representation; larger positive scopes use disjoint inclusive intervals. Runtime argv and nft transaction budgets still apply. |
 | Installed argv | On Linux the compiler reads the launcher's soft `RLIMIT_STACK`, uses the kernel's aggregate and per-string allowances, and reserves space for broker flags, the executable path and environment. Preview off Linux still uses the conservative Linux floor. This is an exec boundary, not a measurement of engine memory or available queue capacity. |
 | Lists | Native inline and managed lists retain canonical entry validation. With the list-file-capable broker, selected managed data fits the authenticated frame and materialization workspace before being compiled as private files rather than inline arguments. Inactive lists do not enter this budget. |
-| QUIC assets | 1,200 bytes per custom QUIC Initial blob with existing Host authorization. Selected bytes count toward the broker and engine budgets; inactive blobs are persisted only. |
+| QUIC assets | Managed QUIC Initial assets support up to 16 KiB per inline hex blob, the `MAX_BLOB_SIZE` limit in Zapret2 v1.0.7. The datagram also has to fit the selected path. Existing Host authorization, the broker frame and launch budgets apply to selected assets. Inactive blobs are persisted only. |
 | Lua source | 256 KiB per source upload. Only selected exact revisions contribute to the activation request and the native loader. |
 
 `strategy.txt` packages may also carry `lists/<id>.txt` and

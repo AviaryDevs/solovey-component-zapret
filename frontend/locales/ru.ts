@@ -20,7 +20,7 @@ export default { zapretCatalog: {
   noLists: 'Нет общих списков', listID: 'ID списка', listKind: 'Тип списка', listEntries: 'Записи', useList: '{field}: общий список',
   hostListKind: 'HostList', ipSetKind: 'IPSet',
   sharedBlobs: 'Общие блобы QUIC', newBlob: 'Новый блоб QUIC', editBlob: 'Изменить блоб QUIC', deleteBlob: 'Удалить блоб QUIC',
-  noBlobs: 'Нет общих блобов', blobID: 'ID блоба', blobHex: 'Шестнадцатеричные данные (до 1200 байт)', blobSize: 'Байт: {count}',
+  noBlobs: 'Нет общих блобов', blobID: 'ID блоба', blobHex: 'Шестнадцатеричные данные (до 16 КиБ)', blobDelivery: 'MTU выбранного пути может ограничить доставку датаграммы.', blobSize: 'Байт: {count}',
   quicBlob: 'Блоб для ложного пакета QUIC', defaultBlob: 'Встроенный блоб движка',
   assetScope: 'Локальные пути к файлам не принимаются. Для общих блобов QUIC и исполнения Lua нужны отдельные разрешения хоста.',
   lua: {

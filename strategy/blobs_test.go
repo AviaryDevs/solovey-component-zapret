@@ -156,7 +156,7 @@ func TestNativeBlobsUseDefinitionAndArgumentBudgets(t *testing.T) {
 	if err != nil || strings.Count(strings.Join(argv, "\n"), "--blob=solovey_blob_") != count {
 		t.Fatalf("compile managed blobs: %v", err)
 	}
-	larger, draft := namedBlobBudgetFixture(count, MaxNativeBlobBytes)
+	larger, draft := namedBlobBudgetFixture(count, 1200)
 	large, err := larger.SealDraft(draft)
 	if err != nil {
 		t.Fatal(err)

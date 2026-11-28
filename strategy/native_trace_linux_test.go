@@ -3,6 +3,7 @@ package strategy
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -39,10 +40,11 @@ func TestPinnedEngineReportsMatchedNativeProfiles(t *testing.T) {
 	}
 	defer listener.Close()
 	addr := listener.LocalAddr().(*net.UDPAddr)
+	fixtureBlob := append([]byte{0x40, 0x55, 0x49}, bytes.Repeat([]byte{0xa5}, 1298)...)
 	profile, err := Seal(Strategy{Schema: Schema, ID: "trace-fixture", Assets: []AssetRef{Library, Actions}, Profiles: []Profile{{
 		ID: "quic-action", Protocol: intent.PacketProtocolUDP, Ports: []uint16{uint16(addr.Port)},
 		Payload: QUICInitial, QUICRepeats: 1, QUICBlobRef: "fixture",
-	}}, BlobData: map[string]string{"fixture": "405549"}})
+	}}, BlobData: map[string]string{"fixture": hex.EncodeToString(fixtureBlob)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +120,7 @@ add rule inet zapret_trace_fixture output oifname "lo" ip daddr 127.0.0.1 udp dp
 				switch {
 				case bytes.Equal(received[:n], initial):
 					originals++
-				case bytes.Equal(received[:n], []byte{0x40, 0x55, 0x49}):
+				case bytes.Equal(received[:n], fixtureBlob):
 					generated++
 				default:
 					t.Fatalf("unexpected %d-byte datagram for mark %x", n, test.mark)
@@ -148,7 +150,7 @@ add rule inet zapret_trace_fixture output oifname "lo" ip daddr 127.0.0.1 udp dp
 		len(trace.MatchedProfiles(2)) != 0 {
 		t.Fatal("trace did not report exactly the two profiles within action range")
 	}
-	t.Log("three native-generated packets, eight original datagrams intact; d2- matched the second datagram only, x never matched")
+	t.Log("three native-generated 1301-byte datagrams, eight original datagrams intact; d2- matched the second datagram only, x never matched")
 }
 
 func boolInt(v bool) int {

@@ -100,7 +100,8 @@ func TestPresetPackageRepairsListAndBinaryConflicts(t *testing.T) {
 	base.Lists = map[string]NamedList{"site": {Kind: HostListKind, Entries: []string{"other.test"}}}
 	base.BlobAssets = map[string]string{"fixture": "40"}
 	before := base.Revision()
-	input := PresetInput{Format: "zip", Content: presetBinaryFixture(t, "\xff\x00\x7f")}
+	const zeroBytes = 1298
+	input := PresetInput{Format: "zip", Content: presetBinaryFixture(t, "\xff\x00\x7f"+strings.Repeat("\x00", zeroBytes))}
 	_, preview, err := base.PreparePreset("imported", input)
 	if err != nil || preview.Record != nil || len(preview.Dependencies) != 2 ||
 		!slices.EqualFunc(preview.Dependencies, []string{"lists/site.txt", "blobs/fixture.bin"}, func(dep PresetDependency, path string) bool {
@@ -114,7 +115,7 @@ func TestPresetPackageRepairsListAndBinaryConflicts(t *testing.T) {
 		t.Fatalf("renamed assets failed to validate or modified the live catalog: %+v, %v", preview, err)
 	}
 	record := preview.Record
-	if record.ListRefs["tls"].HostList != "imported-list" || record.Definition.BlobData["imported-blob"] != "ff007f" ||
+	if record.ListRefs["tls"].HostList != "imported-list" || record.Definition.BlobData["imported-blob"] != "ff007f"+strings.Repeat("00", zeroBytes) ||
 		!strings.Contains(record.Raw, "fake:blob=asset_imported-blob:") || !strings.Contains(record.Raw, "# Author comment\r\n") ||
 		!slices.Equal(next.Lists["site"].Entries, []string{"other.test"}) || next.BlobAssets["fixture"] != "40" {
 		t.Fatalf("explicit ID choice changed data or replaced a current dependency: %+v", record)
@@ -274,7 +275,7 @@ func TestInactiveAssetsDoNotConsumeTheActivationBudget(t *testing.T) {
 		t.Fatal("catalog rejected valid inactive dependencies")
 	}
 	for i := range 140 {
-		c.BlobAssets[fmt.Sprintf("large-%d", i)] = strings.Repeat("40", MaxNativeBlobBytes)
+		c.BlobAssets[fmt.Sprintf("large-%d", i)] = strings.Repeat("40", 1200)
 	}
 	data, err := json.Marshal(c)
 	if err != nil || len(data) <= 256<<10 || c.Validate() != nil {
