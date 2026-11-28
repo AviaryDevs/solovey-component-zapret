@@ -11,13 +11,16 @@ import (
 )
 
 const (
-	MaxNativeBlobBytes  = 1200     // Per custom QUIC Initial blob, not a strategy-wide budget.
+	MaxNativeBlobBytes  = 16 << 10 // Zapret2 v1.0.7 MAX_BLOB_SIZE for inline --blob hex data.
 	nativeBlobRefPrefix = "asset_" // Editor reference, never a runtime Lua variable.
 )
 
 func normalizeBlob(data string) (string, error) {
-	if len(data) == 0 || len(data) > MaxNativeBlobBytes*2 || len(data)%2 != 0 {
-		return "", errors.New("an asset must contain 1 to 1200 bytes as hexadecimal pairs")
+	if len(data) == 0 || len(data)%2 != 0 {
+		return "", errors.New("an asset must contain complete hexadecimal byte pairs")
+	}
+	if size := len(data) / 2; size > MaxNativeBlobBytes {
+		return "", fmt.Errorf("inline nfqws2 blob permits %d bytes, got %d", MaxNativeBlobBytes, size)
 	}
 	if _, err := hex.DecodeString(data); err != nil {
 		return "", errors.New("an asset accepts hexadecimal pairs only")

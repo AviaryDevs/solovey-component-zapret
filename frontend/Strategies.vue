@@ -353,7 +353,7 @@
           <v-text-field v-model="listID" :label="t(editingBlob ? 'zapretCatalog.blobID' : 'zapretCatalog.listID')" :readonly="!!listActiveID" maxlength="64" />
           <v-select v-if="!editingBlob" v-model="listKind" :items="listKinds" :label="t('zapretCatalog.listKind')" :readonly="!!listActiveID" />
           <v-textarea v-model="listEntries" :label="t(editingBlob ? 'zapretCatalog.blobHex' : 'zapretCatalog.listEntries')" rows="5"
-            :maxlength="editingBlob ? 2400 : 2048" spellcheck="false" />
+            :maxlength="editingBlob ? undefined : 2048" :hint="editingBlob ? t('zapretCatalog.blobDelivery') : undefined" :persistent-hint="editingBlob" spellcheck="false" />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
