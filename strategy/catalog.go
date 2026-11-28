@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,17 +23,27 @@ const (
 // Record retains raw editor text and a separate sealed runtime definition.
 // Only Definition is ever sent across the privileged boundary.
 type Record struct {
-	Name       string        `json:"name"`
-	Raw        string        `json:"raw"`
-	Definition Strategy      `json:"definition"`
-	ListRefs   ListRefs      `json:"listRefs,omitempty"`
-	Origin     *PresetOrigin `json:"origin,omitempty"`
+	Name        string         `json:"name"`
+	Raw         string         `json:"raw"`
+	Definition  Strategy       `json:"definition"`
+	ListRefs    ListRefs       `json:"listRefs,omitempty"`
+	Origin      *PresetOrigin  `json:"origin,omitempty"`
+	InactiveLua []LuaReference `json:"inactiveLua,omitempty"`
+}
+
+// LuaSelections returns the editor selections in load order. Runtime callers
+// must use Definition.ManagedLua to read only executable dependencies.
+func (r Record) LuaSelections() []LuaReference {
+	if len(r.InactiveLua) != 0 {
+		return r.InactiveLua
+	}
+	return r.Definition.ManagedLua
 }
 
 // VisualEditable reports whether the visual editor can regenerate the source
 // without losing native-only fields, comments or layout.
 func (r Record) VisualEditable() bool {
-	if len(r.Definition.ManagedLua) != 0 {
+	if len(r.LuaSelections()) != 0 {
 		return false
 	}
 	parsed, err := parseNative(r.Definition.ID, r.Raw)
@@ -97,7 +108,7 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 		}
 		raw = *d.Raw
 	} else {
-		compiled := Strategy{Schema: Schema, ID: d.ID, Profiles: d.Profiles, Assets: nativeAssets(d.Profiles), ManagedLua: d.ManagedLua}
+		compiled := Strategy{Schema: Schema, ID: d.ID, Profiles: d.Profiles, Assets: nativeAssets(d.Profiles), ManagedLua: activeLua(d.Profiles, d.ManagedLua)}
 		compiled, err := c.resolveBlobs(compiled)
 		if err != nil {
 			return Record{}, err
@@ -146,7 +157,11 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 	if origin != nil {
 		origin = new(*origin)
 	}
-	return c.withResolvedLists(Record{Name: d.Name, Raw: raw, Definition: definition, ListRefs: listRefs, Origin: origin}, effective)
+	record := Record{Name: d.Name, Raw: raw, Definition: definition, ListRefs: listRefs, Origin: origin}
+	if len(definition.ManagedLua) == 0 {
+		record.InactiveLua = slices.Clone(d.ManagedLua)
+	}
+	return c.withResolvedLists(record, effective)
 }
 
 func (r Record) Validate() error { return (Catalog{}).validateRecord(r) }
@@ -155,11 +170,12 @@ func (c Catalog) validateRecord(r Record) error {
 	if r.Origin != nil && !r.Origin.valid() {
 		return errors.New("invalid preset origin")
 	}
-	checked, err := c.SealDraft(Draft{ID: r.Definition.ID, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs, ManagedLua: r.Definition.ManagedLua})
+	checked, err := c.SealDraft(Draft{ID: r.Definition.ID, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs, ManagedLua: r.LuaSelections()})
 	if err != nil {
 		return err
 	}
-	if _, err := r.Definition.Verified(); err != nil || r.Definition.Revision != checked.Definition.Revision || !maps.Equal(r.ListRefs, checked.ListRefs) {
+	if _, err := r.Definition.Verified(); err != nil || r.Definition.Revision != checked.Definition.Revision ||
+		!maps.Equal(r.ListRefs, checked.ListRefs) || !slices.Equal(r.InactiveLua, checked.InactiveLua) {
 		return errors.New("strategy native text and sealed definition do not match")
 	}
 	return nil
@@ -202,7 +218,7 @@ func (t Transfer) Import() (Draft, error) {
 	if len(t.BlobAssets) != len(t.Strategy.Definition.BlobData) {
 		return Draft{}, errors.New("transfer includes unused native blobs")
 	}
-	refs := t.Strategy.Definition.ManagedLua
+	refs := t.Strategy.LuaSelections()
 	if len(t.LuaSources) != len(refs) {
 		return Draft{}, errors.New("transfer includes unused managed Lua sources")
 	}

@@ -46,6 +46,7 @@ export interface StrategyRecord {
   definition: { id: string; revision: string; assets?: string[]; profiles: Profile[]; managedLua?: LuaReference[] }
   listRefs?: ListRefs
   origin?: PresetOrigin
+  inactiveLua?: LuaReference[]
 }
 export interface StrategyReference {
   outboundRef: string

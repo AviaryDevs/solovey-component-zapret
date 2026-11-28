@@ -137,7 +137,7 @@ func (r Record) effectiveListRefs() (ListRefs, error) {
 		return r.ListRefs, nil
 	}
 	var projection nativeListProjection
-	if _, err := parseNativeWithLua(r.Definition.ID, r.Raw, r.Definition.ManagedLua, &projection); err != nil {
+	if _, err := parseNativeWithLua(r.Definition.ID, r.Raw, r.LuaSelections(), &projection); err != nil {
 		return nil, err
 	}
 	authored, effective, err := projection.resolve(r.ListRefs)
@@ -287,7 +287,7 @@ func (c Catalog) WithNamedList(id string, value *NamedList) (Catalog, error) {
 		if _, usesList := namedListIDs(r.ListRefs)[id]; !usesList {
 			continue
 		}
-		next, err := c.SealDraft(Draft{ID: ref, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs, ManagedLua: r.Definition.ManagedLua})
+		next, err := c.SealDraft(Draft{ID: ref, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs, ManagedLua: r.LuaSelections()})
 		if err != nil {
 			return Catalog{}, fmt.Errorf("native list %q is used by strategy %q: %w", id, ref, err)
 		}
@@ -311,20 +311,25 @@ func (c Catalog) Export(id string) (Transfer, error) {
 		list.Entries = slices.Clone(list.Entries)
 		t.Lists[id] = list
 	}
-	if refs := r.Definition.ManagedLua; len(refs) != 0 {
+	if refs := r.LuaSelections(); len(refs) != 0 {
 		modules, err := c.resolveLua(refs, false)
 		if err != nil {
 			return Transfer{}, err
 		}
 		t.LuaSources = make(map[string]LuaDraft, len(refs))
-		t.Strategy.Definition.ManagedLua = slices.Clone(refs)
+		refs = slices.Clone(refs)
 		for i, ref := range refs {
 			t.LuaSources[ref.key()] = modules[i].Draft
-			t.Strategy.Definition.ManagedLua[i].ApproveImported = false
+			refs[i].ApproveImported = false
 		}
-		t.Strategy.Definition, err = Seal(t.Strategy.Definition)
-		if err != nil {
-			return Transfer{}, err
+		if len(r.InactiveLua) != 0 {
+			t.Strategy.InactiveLua = refs
+		} else {
+			t.Strategy.Definition.ManagedLua = refs
+			t.Strategy.Definition, err = Seal(t.Strategy.Definition)
+			if err != nil {
+				return Transfer{}, err
+			}
 		}
 	}
 	return t, nil

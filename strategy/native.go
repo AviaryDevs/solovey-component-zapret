@@ -38,7 +38,7 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 	ordinal := 1
 	current := first("profile-1")
 	templates := map[string]nativeDraft{}
-	value := Strategy{Schema: Schema, ID: id, ManagedLua: managed}
+	value := Strategy{Schema: Schema, ID: id}
 	finish := func() error {
 		if current.skipped {
 			if lists != nil {
@@ -392,6 +392,7 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 		}
 	}
 	value.Assets = nativeAssets(value.Profiles)
+	value.ManagedLua = activeLua(value.Profiles, managed)
 	return value, nil
 }
 

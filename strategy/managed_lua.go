@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MalenkiySolovey/solovey-host/outbounds"
@@ -77,6 +78,15 @@ type LuaReference struct {
 
 func (ref LuaReference) key() string { return ref.ID + "/" + ref.Revision }
 
+func activeLua(profiles []Profile, refs []LuaReference) []LuaReference {
+	// Modules can depend on one another. Keep the full ordered set when any
+	// active profile uses a managed callback.
+	if slices.ContainsFunc(profiles, func(p Profile) bool { return len(p.LuaActions) != 0 }) {
+		return refs
+	}
+	return nil
+}
+
 // Revision covers both the source and its provenance.
 func (d LuaDraft) Revision() string {
 	data, _ := json.Marshal(d)
@@ -130,7 +140,7 @@ func (c Catalog) resolveLua(refs []LuaReference, requireApproval bool) ([]LuaMod
 func (c Catalog) retainLuaRevision(id string) Catalog {
 	if old, ok := c.LuaDrafts[id]; ok {
 		for _, record := range c.Records {
-			for _, ref := range record.Definition.ManagedLua {
+			for _, ref := range record.LuaSelections() {
 				if ref.ID == id && ref.Revision == old.Revision() {
 					c.LuaRevisions = maps.Clone(c.LuaRevisions)
 					if c.LuaRevisions == nil {
@@ -153,7 +163,7 @@ func (c Catalog) PruneLuaRevisions() Catalog {
 	}
 	retained := map[string]LuaDraft{}
 	for _, record := range c.Records {
-		for _, ref := range record.Definition.ManagedLua {
+		for _, ref := range record.LuaSelections() {
 			if draft, ok := c.LuaRevisions[ref.key()]; ok && c.LuaDrafts[ref.ID].Revision() != ref.Revision {
 				retained[ref.key()] = draft
 			}

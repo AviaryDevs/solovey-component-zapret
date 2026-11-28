@@ -212,7 +212,7 @@
           </v-btn-toggle>
           <template v-if="mode === 'raw'">
             <v-alert v-if="rawLocked" type="info" variant="tonal" density="compact" class="mb-3">{{ t('zapretCatalog.nativeOnlyHelp') }}</v-alert>
-            <v-textarea v-model="raw" class="native-source" :label="t('zapretCatalog.raw')" spellcheck="false" maxlength="8192" rows="9" :disabled="busy" />
+            <v-textarea v-model="raw" class="native-source" :label="t('zapretCatalog.raw')" spellcheck="false" rows="9" :disabled="busy" />
             <details class="mb-3" :open="!!selectedLua.length">
               <summary>{{ t('zapretCatalog.lua.dependencies') }}</summary>
               <div v-if="selectedLua.length" class="mt-2">
@@ -512,7 +512,9 @@ const httpActions = computed(() => [
 ])
 const refsFor = (id: string) => view.value?.references.filter(ref => ref.strategyRef === id) ?? []
 const isNativeOnly = (record: StrategyRecord) => view.value?.nativeOnly?.includes(record.definition.id) ?? false
-const hasManagedDependencies = (record: StrategyRecord) => !!Object.keys(record.listRefs ?? {}).length || !!record.definition.managedLua?.length || record.definition.profiles.some(profile => !!profile.quicBlobRef)
+const luaSelections = (record?: StrategyRecord) => record?.inactiveLua ?? record?.definition.managedLua ?? []
+const hasManagedDependencies = (record: StrategyRecord) => !!Object.keys(record.listRefs ?? {}).length || luaSelections(record).length > 0
+  || record.definition.profiles.some(profile => !!profile.quicBlobRef)
 const transports = (record: StrategyRecord) => [...new Set(record.definition.profiles.flatMap(profileTransports))].map(protocol => protocol.toUpperCase()).join(' / ')
 function recordStatus(record: StrategyRecord) {
   const states = new Set(refsFor(record.definition.id).map(ref => ref.state))
@@ -668,7 +670,7 @@ function openDraft(record?: StrategyRecord, clone = false) {
   raw.value = record?.raw ?? ''
   originalName.value = name.value
   originalRaw.value = raw.value
-  selectedLua.value = (record?.definition.managedLua ?? []).map(selection => ({ ...selection }))
+  selectedLua.value = luaSelections(record).map(selection => ({ ...selection }))
   originalLua.value = JSON.stringify(selectedLua.value)
   luaSources.value = undefined
   rawLocked.value = !!record && isNativeOnly(record)
