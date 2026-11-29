@@ -53,6 +53,7 @@ env._G = env
 
 local function solovey_scope_timers(binding)
     local prefix = "solovey-managed:" .. binding .. ":"
+    local callbacks = setmetatable({}, {__mode = "k"})
     local function timer_key(name)
         if type(name) ~= "string" and type(name) ~= "number" then
             error("managed timer name must be a string or number", 3)
@@ -62,16 +63,23 @@ local function solovey_scope_timers(binding)
     base.timer_set = function(name, callback, ...)
         if type(callback) == "string" then
             callback = rawget(env, callback)
-            if type(callback) ~= "function" then error("unknown managed timer function", 2) end
         end
-        return engine.timer_set(timer_key(name), callback, ...)
+        if type(callback) ~= "function" then error("unknown managed timer function", 2) end
+        local fire = function(scoped_name, data)
+            return callback(scoped_name:sub(#prefix + 1), data)
+        end
+        callbacks[fire] = callback
+        return engine.timer_set(timer_key(name), fire, ...)
     end
     base.timer_del = function(name)
         return engine.timer_del(timer_key(name))
     end
     base.timer_info = function(name)
         local info = engine.timer_info(timer_key(name))
-        if info then info.name = info.name:sub(#prefix + 1) end
+        if info then
+            info.name = info.name:sub(#prefix + 1)
+            info.func = callbacks[info.func]
+        end
         return info
     end
     base.timer_enum = function()

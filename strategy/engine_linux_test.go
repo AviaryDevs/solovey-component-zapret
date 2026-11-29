@@ -185,6 +185,16 @@ assert(info.name == "tick" and info.func == timer_callback and info.oneshot)
 assert(#timer_enum() == 1 and timer_enum()[1] == "tick")
 assert(timer_set("tick", tick, 60000, false) == nil)
 assert(timer_info("tick").func == tick and not timer_info("tick").oneshot)
+local fired = false
+local function notify(name, data)
+    assert(name == "notify" and data == "managed data")
+    fired = true
+end
+timer_set("notify", notify, 10, true, "managed data")
+function check_timer()
+    assert(fired)
+    return VERDICT_PASS
+end
 assert(type(get_source_ip) == "function" and type(get_ifaddrs) == "function")
 local address = pton("192.0.2.1")
 assert(type(address) == "string" and ntop(address) == "192.0.2.1")
@@ -231,7 +241,7 @@ function error_action() error("controlled action failure") end`
 		{"example", LuaDraft{Origin: "external", SourceRef: "test fixture", Source: dependency}, LuaSourceDigest(dependency), LuaSourceDigest(dependency)},
 		{"operator", LuaDraft{Origin: "administrator", Source: source}, LuaSourceDigest(source), ""},
 	}
-	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action"})
+	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action", "check_timer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,8 +284,11 @@ for index = 2, 6 do
     assert(packet.dis == committed and packet.dis.payload == "new")
 end
 assert(not pcall(solovey_bind, "invalidtest", "missing_function"))
-print("MANAGED_LUA_CALLBACKS_VERIFIED")
-os.exit(0) -- The no-intercept engine otherwise waits in its timer loop.
+timer_set("verify_fixture", function()
+    assert(solovey_managed_0_7(nil, packet) == VERDICT_PASS)
+    print("MANAGED_LUA_CALLBACKS_VERIFIED")
+    os.exit(0)
+end, 100, true)
 `
 	file := sealedEngineLua(t, program)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
