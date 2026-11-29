@@ -138,6 +138,35 @@ func TestPinnedEngineValidatesProfiles(t *testing.T) {
 			"--lua-init=@" + filepath.Join(root, "lua", "zapret-antidpi.lua")}, strings.Fields(nativeTemplateFixture)...))
 		validatePresetEngine(t, root, PresetInput{Format: "native", Content: []byte(nativeTemplateFixture)})
 	})
+	t.Run("composed-native-templates", func(t *testing.T) {
+		native := append([]string{"--debug", "--qnum=401", "--lua-init=@" + filepath.Join(root, "lua", "zapret-lib.lua"),
+			"--lua-init=@" + filepath.Join(root, "lua", "zapret-antidpi.lua")}, strings.Fields(composedHTTPTemplates)...)
+		value, err := ParseNative("template-order", composedHTTPTemplates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compiled, err := value.Compile(root, 401, 0x120000, 0x40000000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actions := func(output string) string {
+			var snapshots []string
+			for line := range strings.SplitSeq(output, "\n") {
+				if !strings.HasPrefix(line, "profile ") {
+					continue
+				}
+				if _, snapshot, found := strings.Cut(line, " lua "); found {
+					snapshots = append(snapshots, snapshot)
+				}
+			}
+			return strings.Join(snapshots, "\n")
+		}
+		want := actions(validateEngineArgs(t, root, native))
+		got := actions(validateEngineArgs(t, root, append([]string{"--debug"}, compiled...)))
+		if !strings.Contains(want, "http_domcase(") || !strings.Contains(want, "http_hostcase(") || got != want {
+			t.Fatalf("pinned engine action order or payload/range snapshots differ\nactual: %s\nexpected: %s", got, want)
+		}
+	})
 	t.Run("native-skipped-profile", func(t *testing.T) {
 		validateEngineArgs(t, root, append([]string{"--qnum=401", "--lua-init=@" + filepath.Join(root, "lua", "zapret-lib.lua"),
 			"--lua-init=@" + filepath.Join(root, "lua", "zapret-antidpi.lua")}, strings.Fields(nativeSkippedFixture)...))

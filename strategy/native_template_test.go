@@ -28,6 +28,84 @@ func TestNativeTemplatesProjectOnlyTheActiveScopes(t *testing.T) {
 	}
 }
 
+const composedHTTPTemplates = `--template=domain --payload=http_req --out-range=-d1 --lua-desync=http_domcase
+--new --template=header --payload=http_req --lua-desync=http_hostcase:spell=hOsT
+--new --template=combined --import=domain --import=header
+--new=active --filter-tcp=18080 --filter-l7=http --import=combined`
+
+func TestNativeTemplateComposesHTTPActions(t *testing.T) {
+	const flat = "--name=active --filter-tcp=18080 --filter-l7=http --payload=http_req " +
+		"--out-range=-d1 --lua-desync=http_domcase --out-range=a --lua-desync=http_hostcase:spell=hOsT"
+	want, err := ParseNative("test", flat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		composedHTTPTemplates,
+		"--template=domain --payload=http_req --out-range=-d1 --lua-desync=http_domcase\n" +
+			"--new=active --filter-tcp=18080 --filter-l7=http --payload=http_req --import=domain --lua-desync=http_hostcase:spell=hOsT",
+	} {
+		catalog, review, err := emptyPresetCatalog().PreparePreset("test", PresetInput{Format: "native", Content: []byte(text)})
+		if err != nil || review.Record == nil || review.Record.Raw != text || review.Record.Definition.Revision != want.Revision {
+			t.Fatalf("composed action order, native ranges or raw source changed: %+v, %v", review.Issues, err)
+		}
+		archive, err := catalog.ExportPackage("test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, restored, err := emptyPresetCatalog().PreparePreset("test", PresetInput{Format: "zip", Content: archive})
+		if err != nil || restored.Record == nil || restored.Record.Raw != text || restored.Record.Definition.Revision != want.Revision {
+			t.Fatalf("template archive changed its definition or source: %+v, %v", restored.Issues, err)
+		}
+	}
+}
+
+func TestNativeTemplateKeepsEachActionSnapshot(t *testing.T) {
+	const raw = `--template=http --payload=http_req --out-range=-d1 --lua-desync=http_domcase
+--new --template=callback --payload=http_req --out-range=-d3 --lua-desync=inspect:phase=template
+--new=active --filter-tcp=18080 --filter-l7=http --payload=all --out-range=n1<n4
+--lua-desync=inspect:phase=before --import=http --import=callback --lua-desync=inspect:phase=after`
+	module := LuaDraft{Origin: "administrator", Source: "function inspect() return VERDICT_PASS end"}
+	catalog := Catalog{LuaDrafts: map[string]LuaDraft{"inspect": module}}
+	draft := Draft{ID: "test", Name: "Composed native actions", Raw: new(raw), ManagedLua: []LuaReference{{ID: "inspect", Revision: module.Revision()}}}
+	record, err := catalog.SealDraft(draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules, err := catalog.SelectedLua(record.Definition.ManagedLua)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _, _, err := CompileManagedBindings("/engine", "/run/managed.lua", 401, 0x40000000,
+		[]MarkedStrategy{{Strategy: record.Definition, QueueMark: 0x120000}}, [][]LuaModule{modules}, false, false)
+	want := "--filter-l7=http --payload=all --out-range=n1<n4 --lua-desync=solovey_managed_0_0:phase=before " +
+		"--payload=http_req --out-range=-d1 --lua-desync=http_domcase " +
+		"--out-range=-d3 --lua-desync=solovey_managed_0_1:phase=template " +
+		"--payload=all --out-range=n1<n4 --lua-desync=solovey_managed_0_2:phase=after"
+	if err != nil || !strings.HasSuffix(strings.Join(args, " "), want) {
+		t.Fatalf("action snapshots or order changed: %v, %v", args, err)
+	}
+	canonical, err := catalog.SealDraft(Draft{ID: record.Definition.ID, Name: record.Name,
+		Profiles: record.Definition.Profiles, ManagedLua: record.Definition.ManagedLua})
+	if err != nil || canonical.Definition.Revision != record.Definition.Revision {
+		t.Fatalf("formatting changed composed native actions: %v", err)
+	}
+}
+
+func TestNativeTemplateExpansionChargesDuplicatedActions(t *testing.T) {
+	const raw = `--template=one --lua-desync=inspect
+--new --template=two --import=one --import=one
+--new=active --filter-tcp=18080 --import=two --import=two`
+	refs := []LuaReference{{ID: "inspect", Revision: strings.Repeat("1", 64)}}
+	if _, err := parseNativeWithin("test", raw, refs, nil, 1); err == nil || !strings.Contains(err.Error(), "preset expansion workspace") {
+		t.Fatalf("expected measured template-expansion refusal, got %v", err)
+	}
+	value, err := parseNativeWithin("test", raw, refs, nil, 4096)
+	if err != nil || len(value.Profiles) != 1 || len(value.Profiles[0].LuaActions) != 4 {
+		t.Fatalf("accepted budget must preserve every copied action: %+v, %v", value.Profiles, err)
+	}
+}
+
 func TestNativeTemplateRejectsUnresolvedAndUnrepresentableCompositions(t *testing.T) {
 	for _, tc := range []struct{ text, want string }{
 		{"--import=missing --filter-tcp=80", "must be defined in an earlier profile"},
@@ -35,7 +113,7 @@ func TestNativeTemplateRejectsUnresolvedAndUnrepresentableCompositions(t *testin
 		{"--template=a --filter-tcp=80", "templates do not run"},
 		{"--template --filter-tcp=80 --new --filter-tcp=80", "name the template"},
 		{"--template=a --filter-tcp=80 --new --import", "specify a template ID"},
-		{"--template=a --lua-desync=pass --new --filter-tcp=80 --import=a --lua-desync=pass", "one complete action sequence"},
+		{"--template=a --lua-desync=pass --new --filter-tcp=80 --import=a --import=a", "two built-in action sequences"},
 		{"--template=a --lua-init=@foreign.lua --new --filter-tcp=80", "UNSUPPORTED_CUSTOM_LUA"},
 	} {
 		if _, err := ParseNative("test", tc.text); err == nil || !strings.Contains(err.Error(), tc.want) {

@@ -3,27 +3,31 @@ package strategy
 import (
 	"fmt"
 	"slices"
+	"unsafe"
 
 	"github.com/MalenkiySolovey/solovey-host/network/intent"
 )
 
 type nativeDraft struct {
 	Profile
-	l7, inRange, outRange string
-	circularPayload       Payload
-	outRangePending       bool
-	seen                  map[string]bool
-	actionOrder           []NativeActionRef
-	template              bool
-	skipped               bool
-	named                 bool
-	familySet             bool
-	inheritedActions      bool
-	listRefs              NativeListRefs
-	declaredListRefs      NativeListRefs
+	l7, inRange, outRange    string
+	payload, circularPayload Payload
+	payloadPending           bool
+	outRangePending          bool
+	seen                     map[string]bool
+	actionOrder              []NativeActionRef
+	template                 bool
+	skipped                  bool
+	named                    bool
+	familySet                bool
+	importedCircular         bool
+	listRefs                 NativeListRefs
+	declaredListRefs         NativeListRefs
 }
 
-var errTemplateActionOrder = fmt.Errorf("%w: the typed runtime can import one complete action sequence per profile; move the combined actions into one profile or template", ErrInvalidStrategy)
+var errTemplateCircular = fmt.Errorf("%w: imported Circular must keep its complete return-path action sequence together", ErrInvalidStrategy)
+
+var errTemplateBuiltin = fmt.Errorf("%w: two built-in action sequences cannot share this typed profile; use separate profiles with distinct match scopes", ErrInvalidStrategy)
 
 func (d *nativeDraft) addFamily(family AddressFamily) {
 	if !d.familySet {
@@ -53,18 +57,11 @@ func (d *nativeDraft) addPortFilters(protocol intent.PacketProtocol, ports []int
 
 // Pinned nfqws2 dp_copy copies set scalar filters and appends collections.
 // Its action list contains snapshots, not the destination's parser state.
-func (d *nativeDraft) importTemplate(from nativeDraft) error {
+func (d *nativeDraft) importTemplate(from nativeDraft, remaining *int) error {
 	if from.hasAction() {
-		if d.hasAction() || d.seen["--payload"] || d.inRange != "" || d.outRangePending {
-			return errTemplateActionOrder
+		if err := d.importTemplateActions(from, remaining); err != nil {
+			return err
 		}
-		d.inheritedActions = true
-		d.SplitAt, d.QUICRepeats, d.QUICBlobRef, d.Pass = from.SplitAt, from.QUICRepeats, from.QUICBlobRef, from.Pass
-		d.Payload, d.OutRange, d.inRange = from.Payload, from.OutRange, from.inRange
-		d.circularPayload = from.circularPayload
-		d.Circular, d.HTTPActions, d.LuaActions = from.Circular, from.HTTPActions, from.LuaActions
-		d.actionOrder = from.actionOrder
-		d.seen["--payload"], d.seen["--lua-desync"] = from.seen["--payload"], from.seen["--lua-desync"]
 	}
 	d.addPortFilters(from.Protocol, from.PortRanges)
 	d.addPortFilters(intent.PacketProtocolUDP, from.UDPRanges)
@@ -80,6 +77,53 @@ func (d *nativeDraft) importTemplate(from nativeDraft) error {
 		return err
 	}
 	return d.listRefs.merge(from.listRefs)
+}
+
+func (d *nativeDraft) importTemplateActions(from nativeDraft, remaining *int) error {
+	switch {
+	case from.Circular != nil:
+		if d.hasAction() || d.payloadPending || d.inRange != "" || d.outRangePending {
+			return errTemplateCircular
+		}
+	case d.Circular != nil:
+		return errTemplateCircular
+	case d.hasNonManagedAction() && from.hasNonManagedAction():
+		if len(d.HTTPActions) == 0 || len(from.HTTPActions) == 0 {
+			return errTemplateBuiltin
+		}
+		if !validHTTPActions(slices.Concat(d.HTTPActions, from.HTTPActions)) {
+			return fmt.Errorf("%w: imported HTTP transforms must occupy distinct action slots", ErrInvalidStrategy)
+		}
+	}
+	// Nested templates can duplicate callbacks far faster than the source
+	// grows. Charge copied records to the existing expansion workspace
+	// before allocating. Argument and payload strings are shared by the copy.
+	bytes := len(from.actionOrder)*int(unsafe.Sizeof(NativeActionRef{})) +
+		len(from.LuaActions)*int(unsafe.Sizeof(LuaAction{})) + len(from.HTTPActions)*int(unsafe.Sizeof(HTTPAction{}))
+	if bytes > *remaining {
+		return fmt.Errorf("%w: imported action snapshots need %d bytes with %d bytes left in the preset expansion workspace", ErrInvalidStrategy, bytes, *remaining)
+	}
+	*remaining -= bytes
+
+	if from.hasNonManagedAction() {
+		d.SplitAt, d.QUICRepeats, d.QUICBlobRef, d.Pass = from.SplitAt, from.QUICRepeats, from.QUICBlobRef, from.Pass
+		d.Payload, d.OutRange = from.Payload, from.OutRange
+		d.Circular, d.circularPayload = from.Circular, from.circularPayload
+		d.importedCircular = from.Circular != nil
+	}
+	httpStart, luaStart := len(d.HTTPActions), len(d.LuaActions)
+	d.HTTPActions = append(d.HTTPActions, from.HTTPActions...)
+	d.LuaActions = append(d.LuaActions, from.LuaActions...)
+	for _, ref := range from.actionOrder {
+		switch ref.Kind {
+		case nativeActionHTTP:
+			ref.Index += httpStart
+		case nativeActionManaged:
+			ref.Index += luaStart
+		}
+		d.actionOrder = append(d.actionOrder, ref)
+	}
+	return nil
 }
 
 func mergeTemplateLists(current, inherited *NativeLists) (*NativeLists, error) {

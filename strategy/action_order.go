@@ -42,7 +42,7 @@ func (p Profile) validOrderedAction() bool {
 			builtins++
 		case nativeActionHTTP:
 			if ref.Index < 0 || ref.Index >= len(p.HTTPActions) || usedHTTP[ref.Index] ||
-				p.Protocol != intent.PacketProtocolTCP || p.OutRange != "" {
+				p.Protocol != intent.PacketProtocolTCP || p.OutRange != "" || !p.HTTPActions[ref.Index].valid() {
 				return false
 			}
 			usedHTTP[ref.Index] = true
@@ -112,7 +112,6 @@ func (p Profile) appendOrderedActions(args []string, blob string, entries []stri
 		args = append(args, "--filter-l7="+filter)
 	}
 	currentPayload, currentRange := Payload(""), ""
-	luaIndex := 0
 	observed := false
 	for _, ref := range p.ActionOrder {
 		var payload Payload
@@ -127,7 +126,7 @@ func (p Profile) appendOrderedActions(args []string, blob string, entries []stri
 			payload, outRange = action.Payload, action.OutRange
 		}
 		effectivePayload := payload
-		if ref.Kind == nativeActionManaged && effectivePayload == "" {
+		if effectivePayload == "" && (ref.Kind == nativeActionManaged || currentPayload != "") {
 			effectivePayload = "all"
 		}
 		if effectivePayload != "" && effectivePayload != currentPayload {
@@ -153,11 +152,10 @@ func (p Profile) appendOrderedActions(args []string, blob string, entries []stri
 			args = append(args, p.HTTPActions[ref.Index].argument())
 		case nativeActionManaged:
 			name := p.LuaActions[ref.Index].Function
-			if luaIndex < len(entries) {
-				name = entries[luaIndex]
+			if ref.Index < len(entries) {
+				name = entries[ref.Index]
 			}
 			args = append(args, p.LuaActions[ref.Index].argument(name))
-			luaIndex++
 		}
 		if observation != "" && !observed {
 			args = append(args, observation)

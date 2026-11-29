@@ -28,6 +28,10 @@ func parseNative(id, text string) (Strategy, error) {
 }
 
 func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeListProjection) (Strategy, error) {
+	return parseNativeWithin(id, text, managed, lists, MaxPresetExpandedBytes)
+}
+
+func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeListProjection, workspace int) (Strategy, error) {
 	tokens, err := nativeSource(text)
 	if err != nil {
 		return Strategy{}, err
@@ -52,6 +56,18 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 		}
 		if current.outRangePending {
 			return fmt.Errorf("%w: --out-range needs a following action in native profile %d", ErrInvalidStrategy, len(value.Profiles)+1)
+		}
+		if current.payloadPending {
+			localAction := current.seen["--lua-desync"]
+			if localAction && len(current.actionOrder) == 1 && (current.SplitAt != 0 || current.QUICRepeats != 0) {
+				// Older Solovey records allowed a trailing payload on their
+				// single split/fake action. Native preset import rejects that
+				// syntax, but stored definitions must still seal identically.
+				current.Payload = current.payload
+				current.actionOrder[0].Payload = current.payload
+			} else if !current.template && (!localAction || current.Pass) {
+				return fmt.Errorf("%w: --payload needs a following action in native profile %d", ErrInvalidStrategy, len(value.Profiles)+1)
+			}
 		}
 		if current.template {
 			if !current.named || !outbounds.ValidZapretStrategyRef(current.ID) {
@@ -118,8 +134,7 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 			value.Profiles = append(value.Profiles, current.Profile)
 			return nil
 		}
-		if !current.Pass && current.seen["--payload"] != current.seen["--lua-desync"] ||
-			!current.Pass && current.hasAction() && (current.l7 == "" || payloadProtocol(current.Payload) != current.l7) ||
+		if !current.Pass && current.hasAction() && (current.l7 == "" || payloadProtocol(current.Payload) != current.l7) ||
 			current.inRange != "" && current.Circular == nil {
 			return fmt.Errorf("%w: incomplete or inconsistent native profile %d", ErrInvalidStrategy, len(value.Profiles)+1)
 		}
@@ -188,13 +203,13 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 			if !exists {
 				return Strategy{}, token.invalid(fmt.Errorf("%w: template %q must be defined in an earlier profile", ErrInvalidStrategy, input))
 			}
-			if err := current.importTemplate(template); err != nil {
+			if err := current.importTemplate(template, &workspace); err != nil {
 				return Strategy{}, token.invalid(err)
 			}
 			continue
 		}
-		if current.inheritedActions && (key == "--lua-desync" || key == "--payload" || key == "--in-range" || key == "--out-range") {
-			return Strategy{}, token.invalid(errTemplateActionOrder)
+		if current.importedCircular && (key == "--lua-desync" || key == "--payload" || key == "--in-range" || key == "--out-range") {
+			return Strategy{}, token.invalid(errTemplateCircular)
 		}
 		repeatable := key == "--filter-l3" || key == "--in-range" || key == "--out-range" || key == "--lua-desync" &&
 			(current.Circular != nil || len(current.HTTPActions) != 0 || len(current.LuaActions) != 0 || len(current.actionOrder) != 0) ||
@@ -251,14 +266,12 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 			}
 			current.outRange, current.outRangePending = input, true
 		case "--payload":
-			if current.Pass {
-				return Strategy{}, token.invalid(fmt.Errorf("%w: put --payload before pass; its filter is captured when the action is added", ErrInvalidStrategy))
-			}
-			if current.Circular != nil && current.inRange != circularVariantRange {
+			if !validNativeSelector(input, nativePayloadNames) || current.Circular != nil && current.inRange != circularVariantRange {
 				return Strategy{}, bad
 			}
-			current.Payload = Payload(input)
+			current.payload, current.payloadPending = Payload(input), true
 		case "--lua-desync":
+			current.payloadPending = false
 			if len(managed) != 0 && !builtInLuaAction(input) {
 				if current.inRange != "" && current.inRange != circularVariantRange {
 					return Strategy{}, token.invalid(fmt.Errorf("%w: managed Lua cannot be inserted into Circular's return-path range", ErrInvalidStrategy))
@@ -269,7 +282,7 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 						return Strategy{}, token.invalid(fmt.Errorf("%w: a callback after Circular needs an explicit strategy=N for one of its variants", ErrInvalidStrategy))
 					}
 				}
-				action := LuaAction{Function: name, Arguments: arguments, Payload: current.Payload, OutRange: current.outRange}
+				action := LuaAction{Function: name, Arguments: arguments, Payload: current.payload, OutRange: current.outRange}
 				if !action.valid() {
 					return Strategy{}, bad
 				}
@@ -280,20 +293,21 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 			}
 			if current.Circular != nil {
 				if current.inRange != circularVariantRange || (current.outRange != "" && current.outRange != "a") ||
-					(current.Payload != TLSClientHello && current.Payload != HTTPRequest) ||
-					(current.circularPayload != "" && current.circularPayload != current.Payload) || !current.Circular.addVariant(input) {
+					(current.payload != TLSClientHello && current.payload != HTTPRequest) ||
+					(current.circularPayload != "" && current.circularPayload != current.payload) || !current.Circular.addVariant(input) {
 					return Strategy{}, bad
 				}
-				current.circularPayload = current.Payload
-				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionCircular, Index: len(current.Circular.Splits), Payload: current.Payload})
+				current.circularPayload = current.payload
+				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionCircular, Index: len(current.Circular.Splits), Payload: current.payload})
 				current.outRangePending = false
 				continue
 			}
 			if action, ok := parseHTTPAction(input); ok {
-				if current.Payload != HTTPRequest || current.inRange != "" || len(current.HTTPActions) == 2 {
+				if current.payload != HTTPRequest || current.inRange != "" || len(current.HTTPActions) == 2 {
 					return Strategy{}, bad
 				}
 				action.OutRange, current.outRangePending = current.outRange, false
+				current.Payload = HTTPRequest
 				current.HTTPActions = append(current.HTTPActions, action)
 				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionHTTP, Index: len(current.HTTPActions) - 1})
 				continue
@@ -305,16 +319,16 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 				if current.hasNonManagedAction() {
 					return Strategy{}, bad
 				}
-				current.Pass = true
+				current.Pass, current.Payload = true, current.payload
 				current.OutRange, current.outRangePending = current.outRange, false
-				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionBuiltin, Payload: current.Payload})
+				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionBuiltin, Payload: current.payload})
 				continue
 			}
 			if fails, ok := strings.CutPrefix(input, "circular:fails="); input == "circular" || ok {
 				if current.outRange != "" && current.outRange != "a" {
 					return Strategy{}, fmt.Errorf("%w: --out-range is not qualified for Circular's return-path action", ErrInvalidStrategy)
 				}
-				if current.inRange != circularObserveRange() || (current.Payload != "" && current.Payload != "all") {
+				if current.inRange != circularObserveRange() || (current.payload != "" && current.payload != "all") {
 					return Strategy{}, fmt.Errorf("%w: Circular requires --in-range=%s and an unrestricted payload before its action, then --in-range=%s and --payload before its variants",
 						ErrInvalidStrategy, circularObserveRange(), circularVariantRange)
 				}
@@ -330,6 +344,9 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionCircular})
 				current.outRangePending = false
 				continue
+			}
+			if current.hasNonManagedAction() {
+				return Strategy{}, bad
 			}
 			if pos, ok := strings.CutPrefix(input, "multisplit:pos="); ok {
 				n, err := strconv.ParseUint(pos, 10, 16)
@@ -354,7 +371,8 @@ func parseNativeWithLua(id, text string, managed []LuaReference, lists *nativeLi
 			} else {
 				return Strategy{}, bad
 			}
-			current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionBuiltin, Payload: current.Payload})
+			current.Payload = current.payload
+			current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionBuiltin, Payload: current.payload})
 			current.OutRange, current.outRangePending = current.outRange, false
 		default:
 			if slot := current.declaredListRefs.slot(key); slot != nil {
