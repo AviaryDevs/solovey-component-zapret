@@ -121,8 +121,12 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 	if _, err := c.resolveLua(d.ManagedLua, false); err != nil {
 		return Record{}, err
 	}
+	workspace := MaxPresetExpandedBytes
+	if d.listWorkspace != nil {
+		workspace = *d.listWorkspace
+	}
 	var listProjection nativeListProjection
-	definition, err := parseNativeWithLua(d.ID, raw, d.ManagedLua, &listProjection)
+	definition, err := parseNativeWithin(d.ID, raw, d.ManagedLua, &listProjection, workspace)
 	if err != nil {
 		return Record{}, err
 	}
@@ -134,10 +138,6 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 		return Record{}, err
 	}
 	if len(listProjection.active) != 0 {
-		workspace := MaxPresetExpandedBytes
-		if d.listWorkspace != nil {
-			workspace = *d.listWorkspace
-		}
 		if err := checkProjectedListBudget(c.Lists, effective, workspace); err != nil {
 			return Record{}, err
 		}
