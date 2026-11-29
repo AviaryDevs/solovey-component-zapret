@@ -62,7 +62,7 @@ Use DNS names, IP addresses or CIDR prefixes for lists. The catalog stores
 named QUIC decoys as hexadecimal bytes within the catalog byte budget. Select one in a QUIC
 Initial profile or reference it in native editor text as
 `--lua-desync=fake:blob=asset_<id>:repeats=1`. Each custom QUIC Initial blob is
-limited to 1200 bytes. Referenced blobs share the sealed definition and
+limited to 16 KiB by the pinned engine. The selected path MTU still applies. Referenced blobs share the sealed definition and
 engine argument budgets with the rest of the applied strategy. References are
 revision-bound and transfer with their data; raw options never read a file or
 name a runtime Lua variable.
@@ -88,12 +88,14 @@ reconstruction. The edit must retain the selected address family, endpoints,
 transport and fragment offset: an in-place verdict cannot select a new
 admitted flow. A malformed edit or verdict drops that packet and logs a
 diagnostic; edits without `VERDICT_MODIFY` remain private to the callback. The
-pinned native API is available with its original argument semantics, including
-packet parsing/reconstruction and checksum helpers, address and bit helpers,
-raw-send and conntrack helpers, timers, statistics, compression/crypto and
-execution-plan helpers. These functions still operate inside the original
-engine process and selected packet path; they are not a second network or
-privilege owner.
+pinned engine provides packet reconstruction, checksum, address, bit,
+compression, crypto and action-plan helpers. Managed raw sends require a
+current TCP or UDP action and preserve its flow, mark and output device.
+Managed timers use native scheduling with names and callbacks scoped to the
+selected binding. The `stat` helper reads metadata at arbitrary host paths
+and `conntrack_feed` can access and update shared engine flow state. Those
+helpers stay in the trusted engine environment. Managed actions can use
+selected dependencies and their private per-flow state.
 
 Host loaders, `io`, unrestricted `os`, `package`, `debug`, arbitrary host paths,
 shell execution and unselected modules remain unavailable. `require` resolves

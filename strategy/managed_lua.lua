@@ -1,6 +1,5 @@
--- A separate native Lua environment for each selected strategy. Do not add
--- functions that can reach the trusted global environment, filesystem or
--- arbitrary network destinations, including indirectly through packet helpers.
+-- Each selected strategy has its own Lua environment. Native actions continue
+-- to use the engine environment and its packet path.
 local engine = _G
 local base = {}
 for _, name in ipairs({
@@ -11,12 +10,8 @@ for _, name in ipairs({
     base[name] = engine[name]
 end
 
--- These are the functions registered by the pinned nfqws2 Lua API. Keep the
--- original engine functions and argument semantics; the administrator's
--- explicit Host delegation is the authority boundary. Host file loaders,
--- package search and shell-capable standard-library entry points remain out of
--- the managed environment because the bundle is intentionally sealed and
--- source-selected by the broker.
+-- Use the pinned nfqws2 helpers for computation and the current packet context.
+-- Functions with engine-wide state or host I/O need an explicit scope.
 for _, name in ipairs({
     "DLOG_ERR", "DLOG_CONDUP", "ntop", "pton",
     "bitlshift", "bitrshift", "bitand", "bitor", "bitxor", "bitget", "bitset",
@@ -31,11 +26,10 @@ for _, name in ipairs({
     "reconstruct_iphdr", "reconstruct_dissect", "dissect_tcphdr", "dissect_udphdr",
     "dissect_icmphdr", "dissect_ip6hdr", "dissect_iphdr", "dissect",
     "csum_ip4_fix", "csum_tcp_fix", "csum_udp_fix", "csum_icmp_fix",
-    "rawsend", "rawsend_dissect", "conntrack_feed", "get_source_ip", "get_ifaddrs",
+    "get_source_ip", "get_ifaddrs",
     "resolve_pos", "resolve_multi_pos", "resolve_range", "tls_mod",
     "gunzip_init", "gunzip_end", "gunzip_inflate", "gzip_init", "gzip_end", "gzip_deflate",
-    "stat", "localtime", "gmtime", "timelocal", "timegm",
-    "timer_set", "timer_del", "timer_info", "timer_enum",
+    "localtime", "gmtime", "timelocal", "timegm",
 }) do
     base[name] = engine[name]
 end
@@ -56,6 +50,48 @@ end
 
 local env = setmetatable({}, {__index = base, __metatable = false})
 env._G = env
+
+local function solovey_scope_timers(binding)
+    local prefix = "solovey-managed:" .. binding .. ":"
+    local callbacks = setmetatable({}, {__mode = "k"})
+    local function timer_key(name)
+        if type(name) ~= "string" and type(name) ~= "number" then
+            error("managed timer name must be a string or number", 3)
+        end
+        return prefix .. name
+    end
+    base.timer_set = function(name, callback, ...)
+        if type(callback) == "string" then
+            callback = rawget(env, callback)
+        end
+        if type(callback) ~= "function" then error("unknown managed timer function", 2) end
+        local fire = function(scoped_name, data)
+            return callback(scoped_name:sub(#prefix + 1), data)
+        end
+        callbacks[fire] = callback
+        return engine.timer_set(timer_key(name), fire, ...)
+    end
+    base.timer_del = function(name)
+        return engine.timer_del(timer_key(name))
+    end
+    base.timer_info = function(name)
+        local info = engine.timer_info(timer_key(name))
+        if info then
+            info.name = info.name:sub(#prefix + 1)
+            info.func = callbacks[info.func]
+        end
+        return info
+    end
+    base.timer_enum = function()
+        local names = {}
+        for _, name in ipairs(engine.timer_enum()) do
+            if name:sub(1, #prefix) == prefix then
+                names[#names + 1] = name:sub(#prefix + 1)
+            end
+        end
+        return names
+    end
+end
 local loaded = {}
 base.require = function(name)
     local value = loaded[name]
@@ -119,6 +155,32 @@ local function same_flow(before, after)
         and same_pair(before.udp, after.udp, "uh_sport", "uh_dport")
 end
 
+local active_packet
+
+local function send_for_action(wire, options)
+    local original = active_packet and active_packet.dis
+    if not original or not (original.tcp or original.udp) then
+        error("managed raw send requires an active TCP or UDP action", 3)
+    end
+    local outgoing = dissect(wire)
+    if not outgoing or not same_flow(original, outgoing) then
+        error("managed raw send changes the admitted flow", 3)
+    end
+    if options == nil then return engine.rawsend(wire) end
+    if type(options) ~= "table" then error("invalid managed raw send options", 3) end
+    local repeats, mark, device = options.repeats, options.fwmark, options.ifout
+    if (mark ~= nil and mark ~= 0 and mark ~= active_packet.fwmark) or
+        (device ~= nil and device ~= active_packet.ifout) then
+        error("managed raw send changes the admitted mark or device", 3)
+    end
+    return engine.rawsend(wire, {repeats = repeats, fwmark = mark, ifout = device})
+end
+base.rawsend = send_for_action
+base.rawsend_dissect = function(packet, options, reconstruct_options)
+    if not active_packet then error("managed raw send requires an active packet action", 2) end
+    return send_for_action(reconstruct_dissect(packet, reconstruct_options), options)
+end
+
 local function finish_action(desync, view, ...)
     local verdict = ...
     if select("#", ...) > 1 then error("multiple packet verdicts") end
@@ -154,10 +216,12 @@ local function solovey_bind(entry, name)
     local reported = false
     local function run(ctx, desync)
         local view = action_view(desync)
+        active_packet = desync
         return finish_action(desync, view, callback(ctx, view))
     end
     engine[entry] = function(ctx, desync)
         local ok, verdict = pcall(run, ctx, desync)
+        active_packet = nil
         if ok then return verdict end
         if not reported then
             reported = true

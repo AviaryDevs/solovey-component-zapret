@@ -258,6 +258,7 @@ func CompileManagedLua(binding int, modules []LuaModule, functions []string) (st
 	}
 	var out strings.Builder
 	out.WriteString(managedLuaLoader)
+	fmt.Fprintf(&out, "solovey_scope_timers(%d)\n", binding)
 	seen := make(map[string]bool, len(modules))
 	for _, module := range modules {
 		if err := module.Draft.validate(module.ID); err != nil {

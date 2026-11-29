@@ -172,9 +172,29 @@ local dep = require("example")
 assert(_G == _ENV and getmetatable(_G) == false)
 assert(io == nil and load == nil and loadfile == nil and dofile == nil and package == nil and debug == nil)
 assert(os.execute == nil and os.getenv == nil and os.remove == nil)
-assert(type(rawsend) == "function" and type(rawsend_dissect) == "function" and type(conntrack_feed) == "function")
+assert(stat == nil and conntrack_feed == nil)
+assert(type(rawsend) == "function" and type(rawsend_dissect) == "function")
+assert(not pcall(rawsend, "fixture") and not pcall(rawsend_dissect, {}))
 assert(type(reconstruct_dissect) == "function" and type(csum_tcp_fix) == "function")
-assert(type(timer_set) == "function" and type(timer_del) == "function" and type(stat) == "function")
+assert(#timer_enum() == 0 and timer_info("trusted_fixture") == nil)
+local function tick() end
+function timer_callback() end
+assert(timer_set("tick", "timer_callback", 60000, true) == nil)
+local info = timer_info("tick")
+assert(info.name == "tick" and info.func == timer_callback and info.oneshot)
+assert(#timer_enum() == 1 and timer_enum()[1] == "tick")
+assert(timer_set("tick", tick, 60000, false) == nil)
+assert(timer_info("tick").func == tick and not timer_info("tick").oneshot)
+local fired = false
+local function notify(name, data)
+    assert(name == "notify" and data == "managed data")
+    fired = true
+end
+timer_set("notify", notify, 10, true, "managed data")
+function check_timer()
+    assert(fired)
+    return VERDICT_PASS
+end
 assert(type(get_source_ip) == "function" and type(get_ifaddrs) == "function")
 local address = pton("192.0.2.1")
 assert(type(address) == "string" and ntop(address) == "192.0.2.1")
@@ -189,6 +209,13 @@ function observe(ctx, desync)
     desync.track.seen = true
     desync.track.lua_state.seen = true
     assert(u16(bu16(80)) == 80)
+    local wire = reconstruct_dissect(desync.dis)
+    assert(rawsend(wire, {fwmark = desync.fwmark, ifout = desync.ifout, repeats = 2}))
+    assert(rawsend_dissect(desync.dis))
+    assert(not pcall(rawsend, wire, {ifout = "unselected"}))
+    assert(not pcall(rawsend, wire, {fwmark = desync.fwmark + 1}))
+    desync.dis.udp.uh_dport = desync.dis.udp.uh_dport + 1
+    assert(not pcall(rawsend_dissect, desync.dis))
     return dep.verdict()
 end
 local retained
@@ -214,17 +241,39 @@ function error_action() error("controlled action failure") end`
 		{"example", LuaDraft{Origin: "external", SourceRef: "test fixture", Source: dependency}, LuaSourceDigest(dependency), LuaSourceDigest(dependency)},
 		{"operator", LuaDraft{Origin: "administrator", Source: source}, LuaSourceDigest(source), ""},
 	}
-	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action"})
+	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action", "check_timer"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The test uses the original Lua engine without wiring a live packet hook.
-	// The trusted test tail calls the generated callbacks with inert data.
-	program += `
+	otherSource := `
+assert(#timer_enum() == 0 and timer_info("tick") == nil)
+assert(not timer_del("tick"))
+function observe() return VERDICT_PASS end
+assert(timer_set("tick", "observe", 60000, true) == nil)
+assert(timer_info("tick").func == observe)
+assert(timer_del("tick") and #timer_enum() == 0)`
+	other, _, err := CompileManagedLua(1, []LuaModule{{
+		ID: "operator", Draft: LuaDraft{Origin: "administrator", Source: otherSource}, Digest: LuaSourceDigest(otherSource),
+	}}, []string{"observe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Run the pinned Lua engine with inert packets and a send stub. Exercise
+	// normal native timers and check the wrapper before it reaches the socket.
+	program = `
+local sent = 0
+rawsend = function(_, options)
+    sent = sent + 1
+    assert(options == nil or options.repeats == 2)
+    return true
+end
+timer_set("trusted_fixture", function() end, 60000, true)
+` + program + "do\n" + other + "end\n" + `
 local original = dissect(parse_hex("4500001f00000000401100007f0000017f000001c001a157000b00006f6c64"))
 assert(original.udp and original.payload == "old")
-local packet = {dis = original, track = {private = function() end, lua_state = {private = true}}}
+local packet = {dis = original, fwmark = 17, ifout = "lo", track = {private = function() end, lua_state = {private = true}}}
 assert(solovey_managed_0_0(nil, packet) == VERDICT_PASS)
+assert(sent == 2 and timer_info("trusted_fixture").oneshot)
 assert(packet.track.seen == nil and packet.track.lua_state.seen == nil)
 assert(solovey_managed_0_1(nil, packet) == (VERDICT_MODIFY | VERDICT_PRESERVE_NEXT))
 assert(original.payload == "old" and packet.dis.payload == "new")
@@ -235,8 +284,11 @@ for index = 2, 6 do
     assert(packet.dis == committed and packet.dis.payload == "new")
 end
 assert(not pcall(solovey_bind, "invalidtest", "missing_function"))
-print("MANAGED_LUA_CALLBACKS_VERIFIED")
-os.exit(0) -- The no-intercept engine otherwise waits in its timer loop.
+timer_set("verify_fixture", function()
+    assert(solovey_managed_0_7(nil, packet) == VERDICT_PASS)
+    print("MANAGED_LUA_CALLBACKS_VERIFIED")
+    os.exit(0)
+end, 100, true)
 `
 	file := sealedEngineLua(t, program)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
