@@ -7,8 +7,8 @@ import (
 )
 
 // NativeActionRef records the source order of actions that are otherwise kept
-// in the legacy typed fields on Profile. Index refers to HTTPActions,
-// LuaActions, or a Circular instance. Payload records the filter captured
+// on Profile. Index refers to HTTPActions, TCPWindowActions, LuaActions,
+// or a Circular instance. Payload records the filter captured
 // when a built-in or Circular variant was added.
 type NativeActionRef struct {
 	Kind    string  `json:"kind"`
@@ -17,9 +17,10 @@ type NativeActionRef struct {
 }
 
 const (
-	nativeActionBuiltin = "builtin"
-	nativeActionHTTP    = "http"
-	nativeActionManaged = "managed_lua"
+	nativeActionBuiltin   = "builtin"
+	nativeActionHTTP      = "http"
+	nativeActionManaged   = "managed_lua"
+	nativeActionTCPWindow = "tcp_window"
 )
 
 func (p Profile) hasNonManagedAction() bool {
@@ -27,11 +28,13 @@ func (p Profile) hasNonManagedAction() bool {
 }
 
 func (p Profile) validOrderedAction() bool {
-	if len(p.ActionOrder) < 2 || len(p.LuaActions) == 0 || p.Payload != "" || p.Circular != nil {
+	hasWindows := len(p.TCPWindowActions) != 0
+	if p.Payload != "" || p.Circular != nil || (!hasWindows && (len(p.ActionOrder) < 2 || len(p.LuaActions) == 0)) {
 		return false
 	}
 	usedHTTP := make([]bool, len(p.HTTPActions))
 	usedLua := make([]bool, len(p.LuaActions))
+	usedWindows := make([]bool, len(p.TCPWindowActions))
 	builtins := 0
 	for _, ref := range p.ActionOrder {
 		switch ref.Kind {
@@ -51,11 +54,18 @@ func (p Profile) validOrderedAction() bool {
 				return false
 			}
 			usedLua[ref.Index] = true
+		case nativeActionTCPWindow:
+			if p.Protocol != intent.PacketProtocolTCP || ref.Payload != "" || ref.Index < 0 || ref.Index >= len(p.TCPWindowActions) || usedWindows[ref.Index] ||
+				p.TCPWindowActions[ref.Index].validateTCPWindow() != nil {
+				return false
+			}
+			usedWindows[ref.Index] = true
 		default:
 			return false
 		}
 	}
-	if builtins == 0 && len(p.HTTPActions) == 0 || builtins != 0 && len(p.HTTPActions) != 0 {
+	if (p.Pass || p.SplitAt != 0 || p.QUICRepeats != 0) != (builtins != 0) ||
+		(!hasWindows && builtins == 0 && len(p.HTTPActions) == 0) || (builtins != 0 && len(p.HTTPActions) != 0) {
 		return false
 	}
 	for _, used := range usedHTTP {
@@ -68,7 +78,12 @@ func (p Profile) validOrderedAction() bool {
 			return false
 		}
 	}
-	return builtins != 0 || len(p.HTTPActions) != 0
+	for _, used := range usedWindows {
+		if !used {
+			return false
+		}
+	}
+	return true
 }
 
 func (p Profile) validOrderedBuiltin(payload Payload) bool {
@@ -88,7 +103,9 @@ func (p Profile) validOrderedBuiltin(payload Payload) bool {
 }
 
 func (p Profile) orderedL7Filter() string {
-	if p.L7Filter != "" {
+	// Window adjustments can run on SYN and empty ACKs before L7 is
+	// identified. Only a filter explicitly present in the source applies.
+	if p.L7Filter != "" || len(p.TCPWindowActions) != 0 {
 		return p.L7Filter
 	}
 	if len(p.HTTPActions) != 0 {
@@ -124,6 +141,9 @@ func (p Profile) appendOrderedActions(args []string, blob string, entries []stri
 		case nativeActionManaged:
 			action := p.LuaActions[ref.Index]
 			payload, outRange = action.Payload, action.OutRange
+		case nativeActionTCPWindow:
+			action := p.TCPWindowActions[ref.Index]
+			payload, outRange = action.Payload, action.OutRange
 		}
 		effectivePayload := payload
 		if effectivePayload == "" && (ref.Kind == nativeActionManaged || currentPayload != "") {
@@ -156,6 +176,8 @@ func (p Profile) appendOrderedActions(args []string, blob string, entries []stri
 				name = entries[ref.Index]
 			}
 			args = append(args, p.LuaActions[ref.Index].argument(name))
+		case nativeActionTCPWindow:
+			args = append(args, p.TCPWindowActions[ref.Index].argument("wssize"))
 		}
 		if observation != "" && !observed {
 			args = append(args, observation)

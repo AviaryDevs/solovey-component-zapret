@@ -45,6 +45,13 @@ relative sequence start (`s`) or end (`p`). `-` includes the upper bound;
 overridden or a new profile starts. Visual editing stores it per action.
 Ranges do not alter admitted ports or add return capture. Restricted ranges
 do not count toward unconditional built-in QUIC DNS coverage.
+The native editor accepts the pinned outgoing TCP `wssize` action. It keeps
+its payload selector, outgoing range and position among the other actions.
+An early window adjustment may need `--payload=all` or `--payload=empty`
+and a profile that matches before the first payload. A small advertised window
+can reduce throughput or stall the connection. With managed Lua selected, a
+user-defined `wssize` keeps its established callback resolution.
+
 Selected bindings with distinct Planner marks share one native argument list.
 Its byte budget includes argument overhead and leaves room for the installed
 broker's fixed launcher arguments and environment.

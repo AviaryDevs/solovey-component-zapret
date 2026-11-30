@@ -51,7 +51,7 @@ func (r Record) VisualEditable() bool {
 		return false
 	}
 	for _, p := range parsed.Profiles {
-		if p.Pass || p.L7Filter != "" {
+		if p.Pass || p.L7Filter != "" || len(p.TCPWindowActions) != 0 {
 			return false
 		}
 	}

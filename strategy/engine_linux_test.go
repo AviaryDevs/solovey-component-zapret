@@ -167,6 +167,9 @@ func TestPinnedEngineValidatesProfiles(t *testing.T) {
 			t.Fatalf("pinned engine action order or payload/range snapshots differ\nactual: %s\nexpected: %s", got, want)
 		}
 	})
+	t.Run("native-tcp-window", func(t *testing.T) {
+		validatePresetEngine(t, root, PresetInput{Format: "native", Content: []byte(nativeTCPWindowFixture)})
+	})
 	t.Run("native-skipped-profile", func(t *testing.T) {
 		validateEngineArgs(t, root, append([]string{"--qnum=401", "--lua-init=@" + filepath.Join(root, "lua", "zapret-lib.lua"),
 			"--lua-init=@" + filepath.Join(root, "lua", "zapret-antidpi.lua")}, strings.Fields(nativeSkippedFixture)...))

@@ -65,9 +65,10 @@ type Profile struct {
 	L7Filter    string                `json:"l7Filter,omitempty"` // Independent L7 filter on a passive profile.
 	Pass        bool                  `json:"pass,omitempty"`     // The original engine's explicit no-op Lua action.
 	LuaActions  []LuaAction           `json:"luaActions,omitempty"`
-	// ActionOrder is populated only when a profile mixes the legacy built-in
-	// action slots with managed or typed Lua actions. Keeping the old fields for
-	// single-kind profiles preserves their sealed revisions and wire shape.
+	// TCPWindowActions use the pinned built-in wssize, with ActionOrder retaining their position.
+	TCPWindowActions []LuaAction `json:"tcpWindowActions,omitempty"`
+	// ActionOrder records mixed sequences and native TCP window actions.
+	// Existing single-kind profiles keep their sealed revisions and wire shape.
 	ActionOrder []NativeActionRef `json:"actionOrder,omitempty"`
 }
 
@@ -152,6 +153,7 @@ func Seal(value Strategy) (Strategy, error) {
 				}
 			}
 		}
+		profile.TCPWindowActions = slices.Clone(profile.TCPWindowActions)
 		profile.ActionOrder = slices.Clone(profile.ActionOrder)
 		usesManagedLua = usesManagedLua || len(profile.LuaActions) != 0
 		if err := profile.sealOutRanges(); err != nil {
@@ -194,7 +196,7 @@ func (p Profile) portsOn(protocol intent.PacketProtocol) ([]uint16, []intent.Por
 }
 
 func (p Profile) hasAction() bool {
-	return p.SplitAt != 0 || p.QUICRepeats != 0 || p.Circular != nil || len(p.HTTPActions) != 0 || p.Pass || len(p.LuaActions) != 0 || len(p.ActionOrder) != 0
+	return p.SplitAt != 0 || p.QUICRepeats != 0 || p.Circular != nil || len(p.HTTPActions) != 0 || p.Pass || len(p.LuaActions) != 0 || len(p.TCPWindowActions) != 0 || len(p.ActionOrder) != 0
 }
 
 func nativeAssets(profiles []Profile) []AssetRef {
@@ -215,7 +217,10 @@ func (p Profile) validAction() bool {
 	if p.QUICBlobRef != "" && (p.QUICRepeats == 0 || !outbounds.ValidZapretStrategyRef(p.QUICBlobRef)) {
 		return false
 	}
-	if p.L7Filter != "" && (p.hasAction() && !p.Pass && len(p.LuaActions) == 0 || !validNativeSelector(p.L7Filter, nativeL7Names)) {
+	if p.L7Filter != "" && (p.hasAction() && !p.Pass && len(p.LuaActions) == 0 && len(p.TCPWindowActions) == 0 || !validNativeSelector(p.L7Filter, nativeL7Names)) {
+		return false
+	}
+	if len(p.TCPWindowActions) != 0 && (p.Circular != nil || len(p.ActionOrder) == 0) {
 		return false
 	}
 	if len(p.ActionOrder) != 0 {
