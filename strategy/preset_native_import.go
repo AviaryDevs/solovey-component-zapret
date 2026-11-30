@@ -235,8 +235,10 @@ func (p *nativePresetPlan) checkProfileOption(token sourceToken, key, value stri
 	case "--lua-desync":
 		action, _, _ := strings.Cut(value, ":")
 		switch action {
-		case "multisplit", "circular", "http_domcase", "http_hostcase", "fake", "pass":
+		case "multisplit", "circular", "http_domcase", "http_hostcase", "fake", "pass", "wssize":
 			// The owner parser checks action parameters and prior filters.
+		case "wssize_ramp":
+			reason = "wssize_ramp needs the compatible custom_funcs Lua revision and a TCP path that captures the required empty acknowledgments"
 		default:
 			reason = "this action is outside the admitted typed subset; engine or Windows preset availability is not Solovey support"
 		}

@@ -99,7 +99,7 @@ func (d *nativeDraft) importTemplateActions(from nativeDraft, remaining *int) er
 	// grows. Charge copied records to the existing expansion workspace
 	// before allocating. Argument and payload strings are shared by the copy.
 	bytes := len(from.actionOrder)*int(unsafe.Sizeof(NativeActionRef{})) +
-		len(from.LuaActions)*int(unsafe.Sizeof(LuaAction{})) + len(from.HTTPActions)*int(unsafe.Sizeof(HTTPAction{}))
+		(len(from.LuaActions)+len(from.TCPWindowActions))*int(unsafe.Sizeof(LuaAction{})) + len(from.HTTPActions)*int(unsafe.Sizeof(HTTPAction{}))
 	if bytes > *remaining {
 		return fmt.Errorf("%w: imported action snapshots need %d bytes with %d bytes left in the preset expansion workspace", ErrInvalidStrategy, bytes, *remaining)
 	}
@@ -114,12 +114,16 @@ func (d *nativeDraft) importTemplateActions(from nativeDraft, remaining *int) er
 	httpStart, luaStart := len(d.HTTPActions), len(d.LuaActions)
 	d.HTTPActions = append(d.HTTPActions, from.HTTPActions...)
 	d.LuaActions = append(d.LuaActions, from.LuaActions...)
+	windowStart := len(d.TCPWindowActions)
+	d.TCPWindowActions = append(d.TCPWindowActions, from.TCPWindowActions...)
 	for _, ref := range from.actionOrder {
 		switch ref.Kind {
 		case nativeActionHTTP:
 			ref.Index += httpStart
 		case nativeActionManaged:
 			ref.Index += luaStart
+		case nativeActionTCPWindow:
+			ref.Index += windowStart
 		}
 		d.actionOrder = append(d.actionOrder, ref)
 	}

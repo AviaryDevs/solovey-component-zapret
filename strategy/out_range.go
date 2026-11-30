@@ -77,6 +77,12 @@ func (p *Profile) sealOutRanges() error {
 			return fmt.Errorf("Lua action %d: %w", i+1, err)
 		}
 	}
+	for i := range p.TCPWindowActions {
+		action := &p.TCPWindowActions[i]
+		if action.OutRange, err = sealOutRange(action.OutRange, intent.PacketProtocolTCP); err != nil {
+			return fmt.Errorf("TCP window action %d: %w", i+1, err)
+		}
+	}
 	return nil
 }
 

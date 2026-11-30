@@ -117,6 +117,18 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 				}
 			}
 		}
+		if len(current.TCPWindowActions) != 0 {
+			if current.Circular != nil || current.inRange != "" {
+				return fmt.Errorf("%w: native wssize uses the outgoing-only TCP path and cannot share a Circular profile", ErrInvalidStrategy)
+			}
+			if current.Protocol != intent.PacketProtocolTCP {
+				return fmt.Errorf("%w: native wssize needs a TCP port filter", ErrInvalidStrategy)
+			}
+			current.Payload, current.L7Filter = "", current.l7
+			current.ActionOrder = current.actionOrder
+			value.Profiles = append(value.Profiles, current.Profile)
+			return nil
+		}
 		if len(current.LuaActions) != 0 && current.hasNonManagedAction() {
 			if current.Circular == nil && current.inRange != "" {
 				return fmt.Errorf("%w: managed Lua needs an outgoing-only action window", ErrInvalidStrategy)
@@ -251,7 +263,7 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 			if current.inRange == "" && input == circularVariantRange {
 				continue // x is already the engine's initial incoming range.
 			}
-			observe := current.inRange == "" && input == circularObserveRange() && !current.hasNonManagedAction()
+			observe := current.inRange == "" && input == circularObserveRange() && !current.hasNonManagedAction() && len(current.TCPWindowActions) == 0
 			disable := current.inRange == circularObserveRange() && input == circularVariantRange && current.Circular != nil
 			if !(observe || disable) {
 				return Strategy{}, bad
@@ -272,6 +284,8 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 			current.payload, current.payloadPending = Payload(input), true
 		case "--lua-desync":
 			current.payloadPending = false
+			// A selected managed module can already define wssize. Retain the
+			// meaning of those stored strategies and their sealed revisions.
 			if len(managed) != 0 && !builtInLuaAction(input) {
 				if current.inRange != "" && current.inRange != circularVariantRange {
 					return Strategy{}, token.invalid(fmt.Errorf("%w: managed Lua cannot be inserted into Circular's return-path range", ErrInvalidStrategy))
@@ -288,6 +302,19 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 				}
 				current.LuaActions = append(current.LuaActions, action)
 				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionManaged, Index: len(current.LuaActions) - 1})
+				current.outRangePending = false
+				continue
+			}
+			if name, arguments, _ := strings.Cut(input, ":"); name == "wssize" {
+				action := LuaAction{Function: name, Arguments: arguments, Payload: current.payload, OutRange: current.outRange}
+				if err := action.validateTCPWindow(); err != nil {
+					return Strategy{}, token.invalid(err)
+				}
+				if current.Circular != nil || current.inRange != "" {
+					return Strategy{}, token.invalid(fmt.Errorf("%w: wssize requires an outgoing-only profile", ErrInvalidStrategy))
+				}
+				current.TCPWindowActions = append(current.TCPWindowActions, action)
+				current.actionOrder = append(current.actionOrder, NativeActionRef{Kind: nativeActionTCPWindow, Index: len(current.TCPWindowActions) - 1})
 				current.outRangePending = false
 				continue
 			}
