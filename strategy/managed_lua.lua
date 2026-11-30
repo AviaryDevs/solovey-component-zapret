@@ -6,6 +6,7 @@ for _, name in ipairs({
     "assert", "error", "ipairs", "next", "pairs", "pcall", "rawequal", "rawget",
     "rawlen", "rawset", "select", "setmetatable", "tonumber", "tostring", "type", "xpcall",
     "VERDICT_PASS", "VERDICT_MODIFY", "VERDICT_DROP", "VERDICT_MASK", "VERDICT_PRESERVE_NEXT",
+    "TH_SYN", "TCP_KIND_SCALE", "b_debug",
 }) do
     base[name] = engine[name]
 end
@@ -21,6 +22,7 @@ for _, name in ipairs({
     "divint", "brandom", "brandom_az", "brandom_az09", "bcryptorandom", "bxor", "bor", "band",
     "hash", "aes", "aes_gcm", "aes_ctr", "hkdf", "parse_hex",
     "instance_cutoff", "lua_cutoff", "execution_plan", "execution_plan_cancel", "raw_packet",
+    "direction_check", "direction_cutoff_opposite", "instance_cutoff_shim", "find_tcp_option",
     "uname", "clock_gettime", "clock_getfloattime", "getpid", "gettid",
     "reconstruct_tcphdr", "reconstruct_udphdr", "reconstruct_icmphdr", "reconstruct_ip6hdr",
     "reconstruct_iphdr", "reconstruct_dissect", "dissect_tcphdr", "dissect_udphdr",

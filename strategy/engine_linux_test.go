@@ -231,6 +231,8 @@ assert(type(get_source_ip) == "function" and type(get_ifaddrs) == "function")
 local address = pton("192.0.2.1")
 assert(type(address) == "string" and ntop(address) == "192.0.2.1")
 assert(bitand(7, 3) == 3 and bitor(4, 1) == 5 and u16(bu16(80)) == 80)
+assert(type(TH_SYN) == "number" and type(TCP_KIND_SCALE) == "number" and type(b_debug) == "boolean")
+assert(find_tcp_option({{kind = TCP_KIND_SCALE, data = bu8(7)}}, TCP_KIND_SCALE) == 1)
 assert(type(get_ifaddrs()) == "table")
 assert(DLOG_ERR("managed native API probe") == nil)
 assert(getmetatable("") == nil)
@@ -238,6 +240,12 @@ assert(not pcall(require, "unselected"))
 function observe(ctx, desync)
     assert(desync.track.private == nil)
     assert(desync.track.lua_state.private == nil)
+    assert(direction_check(desync) and not direction_check(desync, "in"))
+    direction_cutoff_opposite(ctx, desync)
+    local cutoff = desync.track.lua_state.cutoff_shim[desync.func_instance]
+    assert(cutoff[false] and not cutoff[true])
+    instance_cutoff_shim(ctx, desync, true)
+    assert(cutoff[true])
     desync.track.seen = true
     desync.track.lua_state.seen = true
     assert(u16(bu16(80)) == 80)
@@ -303,10 +311,12 @@ timer_set("trusted_fixture", function() end, 60000, true)
 ` + program + "do\n" + other + "end\n" + `
 local original = dissect(parse_hex("4500001f00000000401100007f0000017f000001c001a157000b00006f6c64"))
 assert(original.udp and original.payload == "old")
-local packet = {dis = original, fwmark = 17, ifout = "lo", track = {private = function() end, lua_state = {private = true}}}
+local packet = {dis = original, fwmark = 17, ifout = "lo", arg = {}, outgoing = true, func_instance = "fixture",
+    track = {private = function() end, lua_state = {private = true}}}
 assert(solovey_managed_0_0(nil, packet) == VERDICT_PASS)
 assert(sent == 2 and timer_info("trusted_fixture").oneshot)
 assert(packet.track.seen == nil and packet.track.lua_state.seen == nil)
+assert(packet.track.lua_state.cutoff_shim == nil)
 assert(solovey_managed_0_1(nil, packet) == (VERDICT_MODIFY | VERDICT_PRESERVE_NEXT))
 assert(original.payload == "old" and packet.dis.payload == "new")
 assert(dissect(reconstruct_dissect(packet.dis)).payload == "new")
@@ -325,7 +335,8 @@ end, 100, true)
 	file := sealedEngineLua(t, program)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(root, "nfqws2"), "--intercept=0", "--uid=65534:65534", "--lua-init=@/proc/self/fd/3",
+	cmd := exec.CommandContext(ctx, filepath.Join(root, "nfqws2"), "--intercept=0", "--uid=65534:65534",
+		"--lua-init=@"+filepath.Join(root, "lua", "zapret-lib.lua"), "--lua-init=@/proc/self/fd/3",
 		"--filter-tcp=443", "--lua-desync="+entries[0])
 	cmd.Dir = root
 	cmd.ExtraFiles = []*os.File{file}
