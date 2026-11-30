@@ -23,7 +23,6 @@ const (
 	MaxPresetExpandedBytes      = 128 << 20
 	maxPresetMemberBytes        = 32 << 20
 	DefaultPresetExpandedBytes  = 6 << 20
-	MaxNativeReviewBytes        = 64 << 10
 	maxPresetEntries            = 128
 	compactPresetTransferSchema = "solovey.zapret-transfer/v2"
 )
@@ -191,10 +190,8 @@ func readPresetPackage(data []byte, expandedBytes int) (map[string][]byte, error
 
 func presetEntryLimit(name string) (int, bool) {
 	switch name {
-	case "strategy.json":
+	case "strategy.json", "strategy.txt":
 		return maxPresetMemberBytes, true
-	case "strategy.txt":
-		return MaxNativeReviewBytes, true
 	}
 	if presetAssetID(name, "lists/", ".txt") != "" {
 		return maxPresetMemberBytes, true

@@ -196,6 +196,55 @@ func TestPresetZIPAcceptsOnlyBoundedRegularDataFiles(t *testing.T) {
 	}
 }
 
+func TestPresetLargeNativeSourceUsesImportWorkspace(t *testing.T) {
+	const options = "--filter-tcp=443 --lua-desync=pass\r\n--new=dns --filter-udp=53 --lua-desync=pass\r\n"
+	source := "\ufeff" + strings.Repeat("# Примечание автора к списку целей\r\n", 1400) + options
+	const manifest = `{"format":"zapretgui-portable-preset","version":1,"engine":"winws2","preset_file_name":"Large notes.txt","lists":[]}`
+	for _, tc := range []struct {
+		name  string
+		input PresetInput
+	}{
+		{"text", PresetInput{Format: "native", Content: []byte(source)}},
+		{"strategy archive", PresetInput{Format: "zip", Content: presetZIP(t, []zipSource{{name: "strategy.txt", contents: source}})}},
+		{"portable archive", PresetInput{Format: "zip", Content: presetZIP(t, []zipSource{
+			{name: "manifest.json", contents: manifest}, {name: "preset.txt", contents: source},
+		})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := emptyPresetCatalog()
+			before := base.Revision()
+			next, review, err := base.PreparePresetWithin("large-native", tc.input, len(source)*2)
+			if err != nil || review.Record == nil || review.Source != source || review.Record.Raw != source || base.Revision() != before {
+				t.Fatalf("expected lossless native review without changing the current catalog: %v, %v", err, review.Issues)
+			}
+			profiles := next.Records["large-native"].Definition.Profiles
+			if len(profiles) != 2 || profiles[0].ID != "profile-1" || profiles[1].ID != "dns" || next.Validate() != nil {
+				t.Fatal("native source did not seal its ordered profiles")
+			}
+			blocked, review, err := base.PreparePresetWithin("large-native", tc.input, len(source)-1)
+			message := ""
+			if err != nil {
+				message = err.Error()
+			} else if len(review.Issues) == 1 {
+				message = review.Issues[0].Message
+			}
+			if review.Record != nil || len(blocked.Records) != 0 || base.Revision() != before || !strings.Contains(message, "workspace") {
+				t.Fatalf("insufficient workspace should reject without changing the current catalog: %s", message)
+			}
+		})
+	}
+}
+
+func TestNativePresetOptionIndexUsesRemainingWorkspace(t *testing.T) {
+	source := strings.Repeat("--future-option\n", 2000)
+	input := PresetInput{Format: "native", Content: []byte(source)}
+	next, review, err := emptyPresetCatalog().PreparePresetWithin("dense", input, len(source)+1024)
+	if err != nil || len(review.Issues) != 1 || !strings.Contains(review.Issues[0].Message, "option index") ||
+		review.Record != nil || len(next.Records) != 0 {
+		t.Fatalf("expected bounded option indexing, got %d review issues and %v", len(review.Issues), err)
+	}
+}
+
 func TestPresetLargeListTransferAndExpansionBudgets(t *testing.T) {
 	const entries = 33000
 	var domains strings.Builder

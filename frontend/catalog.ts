@@ -88,7 +88,6 @@ export interface PresetPreview {
   converted?: boolean
 }
 export const presetBytes = 256 * 1024
-export const nativeReviewBytes = 64 * 1024
 export type ExportFormat = 'json' | 'zip' | 'native'
 export type Draft = { name: string; listRefs?: ListRefs; managedLua?: LuaReference[] } & ({ raw: string } | { profiles: Profile[] })
 
