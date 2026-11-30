@@ -167,7 +167,7 @@ func TestNativeTemplateNeverReadsPathsOrDropsIncompatibleListSlots(t *testing.T)
 	for _, tc := range []struct{ text, cause string }{
 		{"--template=a --hostlist=/etc/hosts --new --import=a --filter-tcp=80", "host paths are never read"},
 		{"--template=a --hostlist=lists/missing.txt --new --filter-tcp=80", "native list \"missing\" is missing"},
-		{"--template=a --hostlist=lists/one.txt --new --template=b --hostlist=lists/two.txt --new --import=a --import=b --filter-tcp=80", "same filter slot"},
+		{"--template=a --ipset=lists/one.txt --new --import=a --filter-tcp=80", "missing or has the wrong kind"},
 	} {
 		if _, err := cat.SealDraft(Draft{ID: "test", Name: "test", Raw: &tc.text}); err == nil || !strings.Contains(err.Error(), tc.cause) {
 			t.Errorf("%q: %v, want %q", tc.text, err, tc.cause)

@@ -226,7 +226,7 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 		repeatable := key == "--filter-l3" || key == "--in-range" || key == "--out-range" || key == "--lua-desync" &&
 			(current.Circular != nil || len(current.HTTPActions) != 0 || len(current.LuaActions) != 0 || len(current.actionOrder) != 0) ||
 			key == "--payload" && len(current.actionOrder) != 0 ||
-			current.template && key == "--name"
+			current.template && key == "--name" || fileListKind(key) != ""
 		if !hasValue || input == "" || current.seen[key] && !repeatable {
 			return Strategy{}, bad
 		}
@@ -407,10 +407,9 @@ func parseNativeWithin(id, text string, managed []LuaReference, lists *nativeLis
 				if lists == nil || id == "" {
 					return Strategy{}, token.invalid(fmt.Errorf("%w: templates can reference catalog lists as lists/<managed-id>.txt; host paths are never read", ErrInvalidStrategy))
 				}
-				*slot = id
-				if err := current.listRefs.merge(current.declaredListRefs); err != nil {
-					return Strategy{}, token.invalid(err)
-				}
+				*slot = slot.merge([]string{id})
+				effectiveSlot := current.listRefs.slot(key)
+				*effectiveSlot = effectiveSlot.merge([]string{id})
 				continue
 			}
 			var lists NativeLists
@@ -459,11 +458,8 @@ func (d *nativeDraft) skipNativeProfile(tokens []sourceToken) error {
 		}
 		if slot := d.declaredListRefs.slot(key); slot != nil {
 			id := presetAssetID(unquotePresetPath(value), "lists/", ".txt")
-			if *slot != "" && id != "" && *slot != id {
-				return token.invalid(fmt.Errorf("%w: use one managed list per native filter slot", ErrInvalidStrategy))
-			}
 			if id != "" {
-				*slot = id
+				*slot = slot.merge([]string{id})
 			}
 		}
 	}

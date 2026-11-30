@@ -1,6 +1,7 @@
 package strategy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,11 +24,69 @@ type NamedList struct {
 	Entries []string `json:"entries"`
 }
 
+// NativeListRef keeps an ordered set of catalog IDs. Catalog IDs cannot
+// contain commas. The wire representation remains a string for a single ID.
+type NativeListRef string
+
+func (r NativeListRef) ids() []string {
+	if r == "" {
+		return nil
+	}
+	return strings.Split(string(r), ",")
+}
+
+func (r NativeListRef) MarshalJSON() ([]byte, error) {
+	if strings.Contains(string(r), ",") {
+		return json.Marshal(r.ids())
+	}
+	return json.Marshal(string(r))
+}
+
+func (r *NativeListRef) UnmarshalJSON(data []byte) error {
+	var single string
+	if err := json.Unmarshal(data, &single); err == nil {
+		if single != "" && !outbounds.ValidZapretStrategyRef(single) {
+			return errors.New("invalid native list identity")
+		}
+		*r = NativeListRef(single)
+		return nil
+	}
+	var ids []string
+	if err := json.Unmarshal(data, &ids); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !outbounds.ValidZapretStrategyRef(id) {
+			return errors.New("invalid native list identity")
+		}
+	}
+	*r = NativeListRef("").merge(ids)
+	return nil
+}
+
+func (r NativeListRef) merge(ids []string) NativeListRef {
+	if len(ids) == 0 {
+		return r
+	}
+	ordered := r.ids()
+	seen := make(map[string]struct{}, len(ordered)+len(ids))
+	for _, id := range ordered {
+		seen[id] = struct{}{}
+	}
+	for _, id := range ids {
+		if _, exists := seen[id]; !exists {
+			ordered = append(ordered, id)
+			seen[id] = struct{}{}
+		}
+	}
+	return NativeListRef(strings.Join(ordered, ","))
+}
+
 type NativeListRefs struct {
-	HostList        string `json:"hostList,omitempty"`
-	HostListExclude string `json:"hostListExclude,omitempty"`
-	IPSet           string `json:"ipSet,omitempty"`
-	IPSetExclude    string `json:"ipSetExclude,omitempty"`
+	HostList        NativeListRef `json:"hostList,omitempty"`
+	HostListExclude NativeListRef `json:"hostListExclude,omitempty"`
+	IPSet           NativeListRef `json:"ipSet,omitempty"`
+	IPSetExclude    NativeListRef `json:"ipSetExclude,omitempty"`
 }
 
 // ListRefs maps profile IDs to editor-selected lists. The template: namespace
@@ -36,11 +95,11 @@ type ListRefs map[string]NativeListRefs
 
 const templateListPrefix = "template:"
 
-func (r NativeListRefs) ids() [4]string {
-	return [...]string{r.HostList, r.HostListExclude, r.IPSet, r.IPSetExclude}
+func (r NativeListRefs) slots() [4]NativeListRef {
+	return [...]NativeListRef{r.HostList, r.HostListExclude, r.IPSet, r.IPSetExclude}
 }
 
-func (r *NativeListRefs) slot(option string) *string {
+func (r *NativeListRefs) slot(option string) *NativeListRef {
 	switch option {
 	case "--hostlist":
 		return &r.HostList
@@ -54,18 +113,11 @@ func (r *NativeListRefs) slot(option string) *string {
 	return nil
 }
 
-func (r *NativeListRefs) merge(other NativeListRefs) error {
-	slots := [...]*string{&r.HostList, &r.HostListExclude, &r.IPSet, &r.IPSetExclude}
-	for i, id := range other.ids() {
-		if id == "" {
-			continue
-		}
-		if *slots[i] != "" && *slots[i] != id {
-			return fmt.Errorf("managed lists %q and %q occupy the same filter slot; combine them into one managed list and select it explicitly", *slots[i], id)
-		}
-		*slots[i] = id
+func (r *NativeListRefs) merge(other NativeListRefs) {
+	slots := [...]*NativeListRef{&r.HostList, &r.HostListExclude, &r.IPSet, &r.IPSetExclude}
+	for i, refs := range other.slots() {
+		*slots[i] = slots[i].merge(refs.ids())
 	}
-	return nil
 }
 
 type nativeListProjection struct {
@@ -120,9 +172,7 @@ func (p nativeListProjection) resolve(saved ListRefs) (authored, effective ListR
 			effective = make(ListRefs)
 		}
 		merged := effective[profile]
-		if err := merged.merge(refs); err != nil {
-			return nil, nil, fmt.Errorf("profile %q: %w", profile, err)
-		}
+		merged.merge(refs)
 		effective[profile] = merged
 	}
 	return authored, effective, nil
@@ -188,12 +238,11 @@ func (c Catalog) checkInactiveLists(projection nativeListProjection, authored Li
 		if !projection.skipped[profile] && !strings.HasPrefix(profile, templateListPrefix) {
 			continue
 		}
-		for i, id := range refs.ids() {
-			if id == "" {
-				continue
-			}
-			if list, ok := c.Lists[id]; !ok || list.Kind != nativeListKinds[i] || len(list.Entries) == 0 {
-				return fmt.Errorf("profile %q: native list %q is missing or has the wrong kind", profile, id)
+		for i, slot := range refs.slots() {
+			for _, id := range slot.ids() {
+				if list, ok := c.Lists[id]; !ok || list.Kind != nativeListKinds[i] || len(list.Entries) == 0 {
+					return fmt.Errorf("profile %q: native list %q is missing or has the wrong kind", profile, id)
+				}
 			}
 		}
 	}
@@ -222,18 +271,27 @@ func (c Catalog) withResolvedLists(r Record, effective ListRefs) (Record, error)
 			profile.Lists = new(NativeLists)
 		}
 		fields := profile.Lists.fields()
-		for j, id := range refs.ids() {
-			if id == "" {
+		for j, slot := range refs.slots() {
+			if slot == "" {
 				continue
-			}
-			list, exists := c.Lists[id]
-			if !exists || list.Kind != nativeListKinds[j] || len(list.Entries) == 0 {
-				return Record{}, fmt.Errorf("native list %q is missing or has the wrong kind", id)
 			}
 			if len(*fields[j].entries) != 0 {
 				return Record{}, fmt.Errorf("profile %q cannot combine inline values and a reference for %s", profile.ID, fields[j].flag)
 			}
-			*fields[j].entries = list.Entries
+			ids := slot.ids()
+			entries := make([][]string, 0, len(ids))
+			for _, id := range ids {
+				list, exists := c.Lists[id]
+				if !exists || list.Kind != nativeListKinds[j] || len(list.Entries) == 0 {
+					return Record{}, fmt.Errorf("native list %q is missing or has the wrong kind", id)
+				}
+				entries = append(entries, list.Entries)
+			}
+			if len(ids) == 1 {
+				*fields[j].entries = entries[0]
+			} else {
+				*fields[j].entries = slices.Concat(entries...)
+			}
 		}
 	}
 	if matched != len(effective) {
@@ -247,8 +305,8 @@ func (c Catalog) withResolvedLists(r Record, effective ListRefs) (Record, error)
 func namedListIDs(refs ListRefs) map[string]struct{} {
 	ids := make(map[string]struct{})
 	for _, profile := range refs {
-		for _, id := range profile.ids() {
-			if id != "" {
+		for _, slot := range profile.slots() {
+			for _, id := range slot.ids() {
 				ids[id] = struct{}{}
 			}
 		}

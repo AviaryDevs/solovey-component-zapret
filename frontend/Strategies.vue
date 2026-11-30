@@ -250,7 +250,7 @@
               <div v-for="id in rawListProfiles" :key="id" class="mt-2">
                 <div class="text-caption font-weight-medium"><code>{{ id }}</code></div>
                 <div class="list-fields mt-1">
-                  <v-select v-for="field in listFields" :key="field" :model-value="rawRefs[id]?.[field] ?? null" :items="listChoices(field)"
+                  <v-select v-for="field in listFields" :key="field" :model-value="listRefValues(rawRefs[id]?.[field])" :items="listChoices(field)" multiple
                     :label="t('zapretCatalog.useList', { field: t(`zapretCatalog.${field}`) })" clearable hide-details density="compact"
                     @update:model-value="setRawListRef(id, field, $event)" />
                 </div>
@@ -314,7 +314,7 @@
                 <summary>{{ t('zapretCatalog.nativeLists') }}</summary>
                 <div class="list-fields mt-2">
                   <div v-for="field in listFields" :key="field">
-                    <v-select v-if="listChoices(field).length" :model-value="row.refs[field] ?? null" :items="listChoices(field)" clearable
+                    <v-select v-if="listChoices(field).length" :model-value="listRefValues(row.refs[field])" :items="listChoices(field)" multiple clearable
                       :label="t('zapretCatalog.useList', { field: t(`zapretCatalog.${field}`) })" :disabled="!!row.lists[field].trim()"
                       density="compact" hide-details @update:model-value="setListRef(row, field, $event)" />
                     <v-textarea v-if="!row.refs[field]" v-model="row.lists[field]" :label="t(`zapretCatalog.${field}`)" rows="2"
@@ -493,7 +493,11 @@ const listKinds = computed<{ title: string; value: ListKind }[]>(() => [
   { title: t('zapretCatalog.hostListKind'), value: 'hostList' }, { title: t('zapretCatalog.ipSetKind'), value: 'ipSet' },
 ])
 const listChoices = (field: NativeListField) => namedLists.value.filter(([, list]) => list.kind === (field.startsWith('hostList') ? 'hostList' : 'ipSet')).map(([id]) => id)
-const listConsumers = (id: string) => records.value.filter(record => Object.values(record.listRefs ?? {}).some(refs => Object.values(refs).includes(id)))
+function listRefValues(value: ProfileListRefs[NativeListField]): string[] {
+  return typeof value === 'string' ? [value] : value ?? []
+}
+const listConsumers = (id: string) => records.value.filter(record =>
+  Object.values(record.listRefs ?? {}).some(refs => Object.values(refs).some(value => listRefValues(value).includes(id))))
 const blobConsumers = (id: string) => records.value.filter(record => record.definition.profiles.some(p => p.quicBlobRef === id))
 const families = computed(() => [{ title: t('zapretCatalog.availableFamilies'), value: '' }, { title: 'IPv4', value: 'ipv4' }, { title: 'IPv6', value: 'ipv6' }])
 const protocols: { title: string; value: RowProtocol }[] = [
@@ -580,15 +584,18 @@ function withRows(record?: StrategyRecord) {
       ...(p.httpActions ? { httpActions: p.httpActions.map(action => ({ ...action })) } : {}), lists, refs }
   })
 }
-function setListRef(row: Row, field: NativeListField, value: string | null) {
-  if (value) row.refs[field] = value
-  else delete row.refs[field]
+function updateListRefs(refs: ProfileListRefs, field: NativeListField, values: string[] | null) {
+  if (values?.length === 1) refs[field] = values[0]
+  else if (values?.length) refs[field] = values
+  else delete refs[field]
+}
+function setListRef(row: Row, field: NativeListField, values: string[] | null) {
+  updateListRefs(row.refs, field, values)
   visualChanged.value = true
 }
-function setRawListRef(profile: string, field: NativeListField, value: string | null) {
+function setRawListRef(profile: string, field: NativeListField, values: string[] | null) {
   const refs = { ...rawRefs.value[profile] }
-  if (value) refs[field] = value
-  else delete refs[field]
+  updateListRefs(refs, field, values)
   if (Object.keys(refs).length) rawRefs.value[profile] = refs
   else delete rawRefs.value[profile]
   rawRefsChanged.value = true

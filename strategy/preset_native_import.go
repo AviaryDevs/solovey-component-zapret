@@ -173,11 +173,11 @@ func (p *nativePresetPlan) profile(tokens []sourceToken) {
 		case key == "--blob" && ok:
 			// Checked separately so a declaration can be resolved before use.
 		case fileListKind(key) != "":
-			p.mapList(token, key, value, &refs)
-			if isTemplate && *refs.slot(key) != "" {
+			managedID := p.mapList(token, key, value, &refs)
+			if isTemplate && managedID != "" {
 				// Keep the dependency in its source scope. It must follow future
 				// edits to --import, not the profile that first consumed it.
-				managed := "lists/" + *refs.slot(key) + ".txt"
+				managed := "lists/" + managedID + ".txt"
 				if unquotePresetPath(value) == managed {
 					delete(p.edits, token.start)
 				} else {
@@ -288,31 +288,32 @@ func (p *nativePresetPlan) hasSkippedList(value string) bool {
 	return present
 }
 
-func (p *nativePresetPlan) mapList(token sourceToken, key, value string, refs *NativeListRefs) {
+func (p *nativePresetPlan) mapList(token sourceToken, key, value string, refs *NativeListRefs) string {
 	slot := refs.slot(key)
-	if *slot != "" {
-		p.preview.issue(&token, "multiple-list-files", "one managed list per filter is admitted; combine source entries and review the result explicitly")
-		return
-	}
 	value = unquotePresetPath(value)
 	kind := fileListKind(key)
 	if p.guiLists != nil {
-		p.mapGUIList(token, value, kind, slot)
-		return
+		var id string
+		p.mapGUIList(token, value, kind, &id)
+		if id != "" {
+			*slot = slot.merge([]string{id})
+		}
+		return id
 	}
 	id := presetAssetID(value, "lists/", ".txt")
 	if id == "" {
 		p.preview.issue(&token, "unsafe-list-path", "only lists/<managed-id>.txt can map to a managed list; no host filesystem paths or URLs are read")
-		return
+		return ""
 	}
 	dep, err := p.prepareList(value, id, kind)
 	p.preview.Dependencies = append(p.preview.Dependencies, dep)
 	if err != nil {
 		p.preview.issue(&token, "list-dependency", err.Error())
-		return
+		return ""
 	}
-	*slot = dep.ID
+	*slot = slot.merge([]string{dep.ID})
 	p.edits[token.start] = ""
+	return dep.ID
 }
 
 func (p *nativePresetPlan) dependencyID(path, fallback string) string {
