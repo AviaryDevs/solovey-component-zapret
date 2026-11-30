@@ -13,7 +13,7 @@
             <v-btn v-if="file" variant="text" :disabled="busy" @click="file = undefined">{{ t('zapretCatalog.clearFile') }}</v-btn>
           </div>
           <v-textarea v-if="!file" v-model="native" :label="t('zapretCatalog.raw')" rows="4" spellcheck="false"
-            :maxlength="nativeReviewBytes" :disabled="busy" class="native-input" />
+            :disabled="busy" class="native-input" />
         </template>
         <v-btn variant="tonal" prepend-icon="mdi-check" :loading="busy && !reviewed" :disabled="busy || !canReview" @click="review">
           {{ t('zapretCatalog.review') }}
@@ -74,7 +74,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PresetOriginDetails from './PresetOriginDetails.vue'
-import { catalogError, encodePresetBytes, nativeReviewBytes, presetBytes, profilePorts, reviewPreset, savePreset, type CatalogView, type PresetInput, type PresetPreview, type PresetTemplate } from './catalog'
+import { catalogError, encodePresetBytes, presetBytes, profilePorts, reviewPreset, savePreset, type CatalogView, type PresetInput, type PresetPreview, type PresetTemplate } from './catalog'
 
 const props = defineProps<{ revision: string; template?: PresetTemplate; templateLabel?: string; transferLimit?: number }>()
 const emit = defineEmits<{ close: []; saved: [CatalogView] }>()
@@ -134,7 +134,7 @@ const review = () => run(async () => {
     const selected = file.value
     const suffix = selected?.name.split('.').at(-1)?.toLowerCase()
     const format = suffix === 'zip' ? 'zip' : suffix === 'json' ? 'json' : 'native'
-    const max = format === 'native' ? nativeReviewBytes : props.transferLimit ?? presetBytes
+    const max = props.transferLimit ?? presetBytes
     if (selected && selected.size > max) throw new Error(t('zapretCatalog.importTooLarge', { max: max / 1024 }))
     const content = selected ? new Uint8Array(await selected.arrayBuffer()) : new TextEncoder().encode(native.value)
     if (content.length > max) throw new Error(t('zapretCatalog.importTooLarge', { max: max / 1024 }))

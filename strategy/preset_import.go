@@ -73,8 +73,8 @@ func (c Catalog) PreparePreset(id string, input PresetInput) (Catalog, PresetPre
 	return c.PreparePresetWithin(id, input, DefaultPresetExpandedBytes)
 }
 
-// PreparePresetWithin uses the editing Host's ZIP workspace, not the
-// selected engine's activation budget or the total saved catalog size.
+// PreparePresetWithin uses the editing Host's workspace for the input and its
+// expansion. Activation and durable catalog storage have their own budgets.
 func (c Catalog) PreparePresetWithin(id string, input PresetInput, expandedBytes int) (Catalog, PresetPreview, error) {
 	if err := c.Validate(); err != nil {
 		return Catalog{}, PresetPreview{}, err
@@ -98,8 +98,14 @@ func (c Catalog) PreparePresetWithin(id string, input PresetInput, expandedBytes
 	}
 	switch input.Format {
 	case "native":
-		workspace := presetExpansionLimit(expandedBytes) - len(input.Content)
-		return c.prepareNativeSource(id, input.Name, nativePresetSource{text: string(input.Content), listWorkspace: &workspace})
+		limit := presetExpansionLimit(expandedBytes)
+		if len(input.Content) > limit {
+			var preview PresetPreview
+			preview.issue(nil, "insufficient-workspace", fmt.Sprintf("native source needs %d bytes with %d available in the preset expansion workspace", len(input.Content), limit))
+			return Catalog{}, preview, nil
+		}
+		workspace := limit - len(input.Content)
+		return c.prepareNativeSource(id, input.Name, nativePresetSource{text: string(input.Content), workspace: &workspace})
 	case "json":
 		return c.prepareTransferPreset(id, input.Name, input.Content, expandedBytes)
 	case "zip":
@@ -122,7 +128,7 @@ func (c Catalog) PreparePresetWithin(id string, input PresetInput, expandedBytes
 		}
 		if source, ok := files["strategy.txt"]; ok && files["strategy.json"] == nil {
 			delete(files, "strategy.txt")
-			return c.prepareNativeSource(id, input.Name, nativePresetSource{text: string(source), files: files, dependencyIDs: dependencyIDs, listWorkspace: &workspace})
+			return c.prepareNativeSource(id, input.Name, nativePresetSource{text: string(source), files: files, dependencyIDs: dependencyIDs, workspace: &workspace})
 		}
 		return Catalog{}, PresetPreview{}, errors.New("ZIP must contain either strategy.json alone or strategy.txt with its data dependencies")
 	default:

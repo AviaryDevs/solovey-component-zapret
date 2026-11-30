@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // SourceSpan points to a token using one-based UTF-8 byte columns, with an
@@ -21,6 +22,8 @@ type sourceToken struct {
 	start, end int
 }
 
+const nativeTokenBytes = int(unsafe.Sizeof(sourceToken{}))
+
 type nativeOptionError struct {
 	token sourceToken
 	err   error
@@ -36,6 +39,12 @@ func (e *nativeOptionError) Unwrap() error { return e.err }
 func (t sourceToken) invalid(err error) error { return &nativeOptionError{token: t, err: err} }
 
 func nativeSource(text string) ([]sourceToken, error) {
+	return nativeSourceWithin(text, nil)
+}
+
+// Budget the option index for imports, including short tokens whose index
+// entries can occupy more space than their source text.
+func nativeSourceWithin(text string, workspace *int) ([]sourceToken, error) {
 	if !utf8.ValidString(text) || strings.ContainsFunc(text, func(c rune) bool {
 		return unicode.IsControl(c) && c != '\r' && c != '\n' && c != '\t'
 	}) {
@@ -61,6 +70,12 @@ func nativeSource(text string) ([]sourceToken, error) {
 				if line[j] == '"' {
 					quoted = !quoted
 				}
+			}
+			if workspace != nil {
+				if *workspace < nativeTokenBytes {
+					return nil, fmt.Errorf("%w: native option index at line %d needs %d more bytes with %d remaining in the preset expansion workspace", ErrInvalidStrategy, lineNumber, nativeTokenBytes, *workspace)
+				}
+				*workspace -= nativeTokenBytes
 			}
 			tokens = append(tokens, sourceToken{SourceSpan{lineNumber, i + 1, j + 1}, line[i:j], start + i, start + j})
 			i = j

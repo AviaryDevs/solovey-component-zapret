@@ -13,6 +13,7 @@ import (
 
 const guiPresetFormat = "zapretgui-portable-preset"
 const maxGUIFileNameBytes = 255
+const maxGUIManifestBytes = 64 << 10 // Archive metadata, separate from native source.
 
 // PresetOrigin describes the uploaded input, not the current runtime revision
 // or a signature from the original publisher.
@@ -71,9 +72,9 @@ type guiPresetList struct {
 func guiPresetEntryLimit(path string) (int, bool) {
 	switch path {
 	case "manifest.json":
-		return MaxNativeReviewBytes, true
+		return maxGUIManifestBytes, true
 	case "preset.txt":
-		return MaxNativeReviewBytes, true
+		return maxPresetMemberBytes, true
 	}
 	if name, ok := strings.CutPrefix(path, "lists/"); ok && guiTextFileName(name) {
 		return maxPresetMemberBytes, true
@@ -86,7 +87,7 @@ func guiTextFileName(name string) bool {
 		strings.TrimSpace(name) == name && !strings.ContainsAny(name, `/\<>:"|?*,`) && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-func (c Catalog) prepareGUIPreset(id, name string, data []byte, files map[string][]byte, dependencyIDs map[string]string, listWorkspace int) (Catalog, PresetPreview, error) {
+func (c Catalog) prepareGUIPreset(id, name string, data []byte, files map[string][]byte, dependencyIDs map[string]string, workspace int) (Catalog, PresetPreview, error) {
 	var manifest guiPresetManifest
 	if err := decodePresetJSON(files["manifest.json"], &manifest); err != nil || manifest.Format != guiPresetFormat || manifest.Version != 1 {
 		return Catalog{}, PresetPreview{}, errors.New("expected a ZapretGUI portable preset manifest, version 1, with unique known fields")
@@ -116,7 +117,7 @@ func (c Catalog) prepareGUIPreset(id, name string, data []byte, files map[string
 	delete(files, "manifest.json")
 	delete(files, "preset.txt")
 	return c.prepareNativeSource(id, firstName(name, manifest.FileName[:len(manifest.FileName)-len(".txt")]), nativePresetSource{
-		text: string(source), files: files, origin: &origin, guiLists: lists, dependencyIDs: dependencyIDs, listWorkspace: &listWorkspace,
+		text: string(source), files: files, origin: &origin, guiLists: lists, dependencyIDs: dependencyIDs, workspace: &workspace,
 	})
 }
 

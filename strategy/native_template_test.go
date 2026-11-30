@@ -189,7 +189,13 @@ func TestNativePresetTemplateChargesActiveListProjection(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			text := "--template=common --filter-tcp=443 --hostlist=lists/site.txt\n" + scenario.source
 			zip := presetZIP(t, []zipSource{{name: "strategy.txt", contents: text}, {name: "lists/site.txt", contents: list}})
-			_, preview, err := emptyPresetCatalog().PreparePresetWithin("test", PresetInput{Format: "zip", Content: zip}, len(text)+len(list)+128)
+			tokens, err := nativeSource(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Leave 128 bytes for list projection after indexing the native options.
+			workspace := len(text) + len(list) + len(tokens)*nativeTokenBytes + 128
+			_, preview, err := emptyPresetCatalog().PreparePresetWithin("test", PresetInput{Format: "zip", Content: zip}, workspace)
 			if err != nil || (preview.Record != nil) != scenario.wantRecord {
 				t.Fatalf("unexpected admission result: record=%t, issues=%+v, err=%v", preview.Record != nil, preview.Issues, err)
 			}

@@ -17,7 +17,7 @@ type nativePresetSource struct {
 	origin        *PresetOrigin
 	guiLists      map[string]guiPresetList
 	dependencyIDs map[string]string
-	listWorkspace *int
+	workspace     *int
 }
 
 type nativePresetPlan struct {
@@ -45,16 +45,13 @@ type presetBlob struct {
 
 func (c Catalog) prepareNativeSource(id, name string, source nativePresetSource) (Catalog, PresetPreview, error) {
 	raw, files := source.text, source.files
-	if len(raw) > MaxNativeReviewBytes {
-		return Catalog{}, PresetPreview{}, fmt.Errorf("native source has %d bytes; preview limit is %d bytes", len(raw), MaxNativeReviewBytes)
-	}
 	if !utf8.ValidString(raw) {
 		return Catalog{}, PresetPreview{}, fmt.Errorf("native preset must be UTF-8 text")
 	}
 	p := nativePresetPlan{catalog: c, preview: PresetPreview{Source: raw, Origin: source.origin}, files: files, guiLists: source.guiLists, used: map[string]bool{},
 		edits: map[int]string{}, lists: map[string]NamedList{}, blobs: map[string]string{}, decl: map[string]presetBlob{}, refs: ListRefs{},
 		ids: source.dependencyIDs, bound: make(map[string]bool, len(source.dependencyIDs))}
-	tokens, err := nativeSource(raw)
+	tokens, err := nativeSourceWithin(raw, source.workspace)
 	if err != nil {
 		p.preview.issue(nil, "invalid-source", err.Error())
 		return Catalog{}, p.preview, nil
@@ -104,7 +101,7 @@ func (c Catalog) prepareNativeSource(id, name string, source nativePresetSource)
 		return Catalog{}, p.preview, nil
 	}
 	canonical := p.rewrite(tokens)
-	return finishPreset(c, p.preview, Draft{ID: id, Name: firstName(name, "Imported Strategy"), Raw: &canonical, ListRefs: p.refs, listWorkspace: source.listWorkspace}, p.lists, p.blobs)
+	return finishPreset(c, p.preview, Draft{ID: id, Name: firstName(name, "Imported Strategy"), Raw: &canonical, ListRefs: p.refs, listWorkspace: source.workspace}, p.lists, p.blobs)
 }
 
 func sortedImportKeys[T any](values map[string]T) []string {
