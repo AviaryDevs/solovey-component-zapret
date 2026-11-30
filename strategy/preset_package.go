@@ -89,7 +89,7 @@ func (t Transfer) compactPresetLists(effective ListRefs) Transfer {
 		}
 		lists := *profile.Lists
 		fields := lists.fields()
-		for index, id := range refs.ids() {
+		for index, id := range refs.slots() {
 			if id != "" {
 				*fields[index].entries = nil
 			}
@@ -111,28 +111,27 @@ func checkProjectedListBudget(lists map[string]NamedList, effective ListRefs, re
 	remaining = max(0, remaining)
 	charges := make(map[string]int, len(effective))
 	for _, refs := range effective {
-		for _, id := range refs.ids() {
-			if id == "" {
-				continue
-			}
-			charge, ok := charges[id]
-			if !ok {
-				list, exists := lists[id]
-				if !exists {
-					return fmt.Errorf("projected strategy is missing native list %q", id)
+		for _, slot := range refs.slots() {
+			for _, id := range slot.ids() {
+				charge, ok := charges[id]
+				if !ok {
+					list, exists := lists[id]
+					if !exists {
+						return fmt.Errorf("projected strategy is missing native list %q", id)
+					}
+					// Allow for the field name and array framing. Valid hosts and
+					// prefixes are ASCII and need no JSON escaping.
+					charge = 32
+					for _, entry := range list.Entries {
+						charge += len(entry) + 3
+					}
+					charges[id] = charge
 				}
-				// Allow for the field name and array framing. Valid hosts and
-				// prefixes are ASCII and need no JSON escaping.
-				charge = 32
-				for _, entry := range list.Entries {
-					charge += len(entry) + 3
+				if charge > remaining {
+					return fmt.Errorf("native list %q needs %d projected bytes; %d remain in the strategy expansion budget", id, charge, remaining)
 				}
-				charges[id] = charge
+				remaining -= charge
 			}
-			if charge > remaining {
-				return fmt.Errorf("native list %q needs %d projected bytes; %d remain in the strategy expansion budget", id, charge, remaining)
-			}
-			remaining -= charge
 		}
 	}
 	return nil

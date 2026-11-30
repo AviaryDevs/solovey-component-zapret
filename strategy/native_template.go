@@ -76,7 +76,8 @@ func (d *nativeDraft) importTemplate(from nativeDraft, remaining *int) error {
 	if err != nil {
 		return err
 	}
-	return d.listRefs.merge(from.listRefs)
+	d.listRefs.merge(from.listRefs)
+	return nil
 }
 
 func (d *nativeDraft) importTemplateActions(from nativeDraft, remaining *int) error {
