@@ -30,6 +30,9 @@ for _, name in ipairs({
     "csum_ip4_fix", "csum_tcp_fix", "csum_udp_fix", "csum_icmp_fix",
     "get_source_ip", "get_ifaddrs",
     "resolve_pos", "resolve_multi_pos", "resolve_range", "tls_mod",
+    "pattern", "zero_based_pos", "delete_pos_1", "genhost",
+    "payload_check", "replay_first", "replay_drop", "replay_drop_set",
+    "rawsend_opts", "rawsend_opts_base", "reconstruct_opts",
     "gunzip_init", "gunzip_end", "gunzip_inflate", "gzip_init", "gzip_end", "gzip_deflate",
     "localtime", "gmtime", "timelocal", "timegm",
 }) do
@@ -52,6 +55,26 @@ end
 
 local env = setmetatable({}, {__index = base, __metatable = false})
 env._G = env
+
+local function rebind_pinned_helper(name, scope)
+    local fn = engine[name]
+    if type(fn) ~= "function" then
+        error("incompatible pinned Zapret Lua helper: " .. name, 2)
+    end
+    -- Only the pinned helper's _ENV is rebound, never uploaded bytecode.
+    return assert(load(string.dump(fn), "@zapret-lib/" .. name, "b", scope))
+end
+
+-- The original library resolves blobs and TLS substitutions via _G. Keep
+-- those lookups in the strategy environment, not the engine's global assets.
+local blob_scope = setmetatable({_G = env}, {__index = env})
+for _, name in ipairs({"blob", "blob_exist", "blob_or_def", "tls_mod_shim"}) do
+    base[name] = function(...)
+        local helper = rebind_pinned_helper(name, blob_scope)
+        base[name] = helper
+        return helper(...)
+    end
+end
 
 local function solovey_scope_timers(binding)
     local prefix = "solovey-managed:" .. binding .. ":"
@@ -187,17 +210,12 @@ local scoped_segmented
 base.rawsend_payload_segmented = function(...)
     if not active_packet then error("managed raw send requires an active packet action", 2) end
     if not scoped_segmented then
-        -- The pinned functions capture only _ENV. Rebind those functions,
-        -- never uploaded bytecode, with guarded sends and managed callbacks.
+        -- Run native segmentation through the admitted sender and callbacks.
         local helpers = setmetatable({_G = env, rawsend = send_for_action,
             rawsend_dissect = base.rawsend_dissect}, {__index = engine})
         for _, name in ipairs({"rawsend_payload_segmented", "rawsend_dissect_segmented",
             "rawsend_dissect_ipfrag", "apply_fooling"}) do
-            local fn = engine[name]
-            if type(fn) ~= "function" then
-                error("incompatible pinned Zapret Lua helper: " .. name, 2)
-            end
-            helpers[name] = assert(load(string.dump(fn), "@zapret-lib/" .. name, "b", helpers))
+            helpers[name] = rebind_pinned_helper(name, helpers)
         end
         scoped_segmented = helpers.rawsend_payload_segmented
     end

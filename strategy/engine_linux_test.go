@@ -279,6 +279,12 @@ function invalid_flag() return VERDICT_MODIFY | 8 end
 function error_action() error("controlled action failure") end
 assert(type(rawsend_payload_segmented) == "function")
 assert(not pcall(rawsend_payload_segmented, {}, "outside", 0))
+assert(blob({}, "0x6162") == "ab")
+assert(blob_or_def({}, nil, "default") == "default")
+assert(blob({reasm_data = "owned"}, "reasm_data") == "owned")
+assert(not blob_exist({}, "trusted_fixture_blob"))
+assert(not pcall(blob, {}, "trusted_fixture_blob"))
+assert(not pcall(tls_mod_shim, {}, "", "sni=%trusted_fixture_blob", ""))
 function adjust_ttl(dis)
     dis.ip.ip_ttl = 42
 end
@@ -325,6 +331,7 @@ assert(timer_del("tick") and #timer_enum() == 0)`
 local sent = 0
 local tcp_segments = {}
 local relied_on_trusted_global = false
+trusted_fixture_blob = "separate engine resource"
 function trusted_only() relied_on_trusted_global = true end
 rawsend = function(wire, options)
     sent = sent + 1
@@ -371,14 +378,19 @@ timer_set("verify_fixture", function()
     os.exit(0)
 end, 100, true)
 `
+	trustedLibrary, err := os.ReadFile(filepath.Join(root, "lua", "zapret-lib.lua"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := sealedEngineLua(t, string(trustedLibrary))
 	file := sealedEngineLua(t, program)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(root, "nfqws2"), "--intercept=0", "--uid=65534:65534",
-		"--lua-init=@"+filepath.Join(root, "lua", "zapret-lib.lua"), "--lua-init=@/proc/self/fd/3",
+		"--lua-init=@/proc/self/fd/3", "--lua-init=@/proc/self/fd/4",
 		"--filter-tcp=443", "--lua-desync="+entries[0])
 	cmd.Dir = root
-	cmd.ExtraFiles = []*os.File{file}
+	cmd.ExtraFiles = []*os.File{library, file}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "MANAGED_LUA_CALLBACKS_VERIFIED") || !strings.Contains(string(out), "managed Lua action failed") {
 		t.Fatalf("nfqws2 managed source: %v\n%s", err, out)
