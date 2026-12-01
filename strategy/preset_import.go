@@ -167,6 +167,10 @@ func firstName(name, fallback string) string {
 }
 
 func (c Catalog) prepareTransferPreset(id, name string, data []byte, expandedBytes int) (Catalog, PresetPreview, error) {
+	workspace := presetExpansionLimit(expandedBytes)
+	if len(data) > workspace {
+		return Catalog{}, PresetPreview{}, fmt.Errorf("preset JSON needs %d bytes; import workspace provides %d bytes", len(data), workspace)
+	}
 	transfer, err := decodePresetTransfer(data)
 	if err != nil {
 		return Catalog{}, PresetPreview{}, err
@@ -179,7 +183,7 @@ func (c Catalog) prepareTransferPreset(id, name string, data []byte, expandedByt
 		if err != nil {
 			return Catalog{}, PresetPreview{}, err
 		}
-		if err := transfer.checkPresetListBudget(effective, presetExpansionLimit(expandedBytes)-len(data)); err != nil {
+		if err := transfer.checkPresetListBudget(effective, workspace-len(data)); err != nil {
 			return Catalog{}, PresetPreview{}, err
 		}
 		expected := transfer.Strategy.Definition.Revision
