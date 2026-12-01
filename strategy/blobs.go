@@ -12,7 +12,7 @@ import (
 
 const (
 	MaxNativeBlobBytes  = 16 << 10 // Zapret2 v1.0.7 MAX_BLOB_SIZE for inline --blob hex data.
-	nativeBlobRefPrefix = "asset_" // Editor reference, never a runtime Lua variable.
+	nativeBlobRefPrefix = "asset_" // Managed reference outside the shared engine namespace.
 )
 
 func normalizeBlob(data string) (string, error) {
@@ -35,6 +35,29 @@ func (s Strategy) nativeBlobIDs() map[string]struct{} {
 			ids[profile.QUICBlobRef] = struct{}{}
 		}
 	}
+	for id := range s.managedBlobIDs() {
+		if _, attached := s.BlobData[id]; attached {
+			ids[id] = struct{}{}
+		}
+	}
+	return ids
+}
+
+func (s Strategy) managedBlobIDs() map[string]struct{} {
+	ids := make(map[string]struct{})
+	for _, profile := range s.Profiles {
+		for _, action := range profile.LuaActions {
+			for argument := range strings.SplitSeq(action.Arguments, ":") {
+				key, value, _ := strings.Cut(argument, "=")
+				switch key {
+				case "blob", "fake_blob", "pattern", "seqovl_pattern":
+					if id, ok := strings.CutPrefix(value, nativeBlobRefPrefix); ok {
+						ids[id] = struct{}{}
+					}
+				}
+			}
+		}
+	}
 	return ids
 }
 
@@ -45,7 +68,7 @@ func (s Strategy) validateBlobs() error {
 	}
 	for id := range ids {
 		data := s.BlobData[id]
-		if canonical, err := normalizeBlob(data); err != nil || canonical != data {
+		if canonical, err := normalizeBlob(data); !outbounds.ValidZapretStrategyRef(id) || err != nil || canonical != data {
 			return fmt.Errorf("%w: invalid or missing native blob %q", ErrInvalidStrategy, id)
 		}
 	}
@@ -61,8 +84,18 @@ func (c Catalog) validateBlobAssets() error {
 	return nil
 }
 
-func (c Catalog) resolveBlobs(s Strategy) (Strategy, error) {
-	for id := range s.nativeBlobIDs() {
+func (c Catalog) resolveBlobs(s Strategy, selection *map[string]string) (Strategy, error) {
+	ids := s.nativeBlobIDs()
+	available := c.BlobAssets
+	if selection != nil {
+		available = *selection
+	}
+	for id := range s.managedBlobIDs() {
+		if _, attached := available[id]; attached {
+			ids[id] = struct{}{}
+		}
+	}
+	for id := range ids {
 		data, ok := c.BlobAssets[id]
 		if !ok {
 			return Strategy{}, fmt.Errorf("native blob %q does not exist", id)
