@@ -95,6 +95,34 @@ func presetBinaryFixture(t *testing.T, blob string) []byte {
 	})
 }
 
+func TestPresetJSONUsesImportWorkspace(t *testing.T) {
+	base := emptyPresetCatalog()
+	before := base.Revision()
+	input := PresetInput{Format: "zip", Content: fixturePresetPackage(t, portablePreset)}
+	saved, review, err := base.PreparePreset("example", input)
+	if err != nil || review.Record == nil {
+		t.Fatalf("could not prepare source preset: %+v, %v", review, err)
+	}
+	transfer, err := saved.Export("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(transfer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input = PresetInput{Format: "json", Content: data}
+	available := len(data) - 1
+	blocked, review, err := base.PreparePresetWithin("example", input, available)
+	want := fmt.Sprintf("preset JSON needs %d bytes; import workspace provides %d bytes", len(data), available)
+	if err == nil || err.Error() != want || review.Record != nil || blocked.Records != nil || base.Revision() != before {
+		t.Fatalf("JSON exceeded the workspace or changed the catalog: record=%t, error=%v; want %q", review.Record != nil, err, want)
+	}
+	if restored, review, err := base.PreparePresetWithin("example", input, len(data)); err != nil || review.Record == nil || restored.Revision() != saved.Revision() {
+		t.Fatalf("JSON with enough workspace did not restore the original revision: record=%t, error=%v", review.Record != nil, err)
+	}
+}
+
 func TestPresetPackageRepairsListAndBinaryConflicts(t *testing.T) {
 	base := emptyPresetCatalog()
 	base.Lists = map[string]NamedList{"site": {Kind: HostListKind, Entries: []string{"other.test"}}}
