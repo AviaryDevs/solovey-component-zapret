@@ -143,6 +143,10 @@ a version, reference or unknown-origin note. Import does not run or fetch
 anything. Activation selects exact revisions and load order; imported sources
 also require explicit execution consent and Host delegation. The managed
 environment does not provide host file loaders or unselected modules.
+For strategies edited in the catalog, the `blob`, `fake_blob`, `pattern` and
+`seqovl_pattern` arguments of a managed action can reference named data as
+`asset_<id>`. A referenced asset is sealed with the active definition and
+loaded in that binding's Lua environment, not into the engine-wide namespace.
 Strategy transfers carry selected dependencies without carrying consent. No
 ZapretGUI library is bundled or declared compatible solely on the basis of
 the GUI repository's license.

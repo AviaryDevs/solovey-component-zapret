@@ -79,6 +79,8 @@ type Draft struct {
 	origin        *PresetOrigin
 	luaSources    map[string]LuaDraft
 	listWorkspace *int
+	// A saved or transferred strategy must not adopt same-name catalog assets.
+	blobSelection *map[string]string
 }
 
 // Transfer binds the strategy to the immutable engine and assets. Referenced
@@ -107,9 +109,12 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 			return Record{}, errors.New("provide raw text or ordered profiles, not both")
 		}
 		raw = *d.Raw
+		if existing, ok := c.Records[d.ID]; d.blobSelection == nil && ok && existing.Raw == raw {
+			d.blobSelection = &existing.Definition.BlobData
+		}
 	} else {
 		compiled := Strategy{Schema: Schema, ID: d.ID, Profiles: d.Profiles, Assets: nativeAssets(d.Profiles), ManagedLua: activeLua(d.Profiles, d.ManagedLua)}
-		compiled, err := c.resolveBlobs(compiled)
+		compiled, err := c.resolveBlobs(compiled, d.blobSelection)
 		if err != nil {
 			return Record{}, err
 		}
@@ -142,7 +147,7 @@ func (c Catalog) SealDraft(d Draft) (Record, error) {
 			return Record{}, err
 		}
 	}
-	definition, err = c.resolveBlobs(definition)
+	definition, err = c.resolveBlobs(definition, d.blobSelection)
 	if err != nil {
 		return Record{}, err
 	}
@@ -170,7 +175,8 @@ func (c Catalog) validateRecord(r Record) error {
 	if r.Origin != nil && !r.Origin.valid() {
 		return errors.New("invalid preset origin")
 	}
-	checked, err := c.SealDraft(Draft{ID: r.Definition.ID, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs, ManagedLua: r.LuaSelections()})
+	checked, err := c.SealDraft(Draft{ID: r.Definition.ID, Name: r.Name, Raw: &r.Raw, ListRefs: r.ListRefs,
+		ManagedLua: r.LuaSelections(), blobSelection: &r.Definition.BlobData})
 	if err != nil {
 		return err
 	}
@@ -222,7 +228,8 @@ func (t Transfer) Import() (Draft, error) {
 	if len(t.LuaSources) != len(refs) {
 		return Draft{}, errors.New("transfer includes unused managed Lua sources")
 	}
-	draft := Draft{ID: t.Strategy.Definition.ID, Name: t.Strategy.Name, Raw: &t.Strategy.Raw, ListRefs: t.Strategy.ListRefs, origin: t.Strategy.Origin}
+	draft := Draft{ID: t.Strategy.Definition.ID, Name: t.Strategy.Name, Raw: &t.Strategy.Raw, ListRefs: t.Strategy.ListRefs,
+		origin: t.Strategy.Origin, blobSelection: &t.Strategy.Definition.BlobData}
 	if len(refs) != 0 {
 		draft.luaSources = make(map[string]LuaDraft, len(refs))
 		for _, ref := range refs {

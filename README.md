@@ -99,10 +99,15 @@ pinned engine provides packet reconstruction, checksum, address, bit,
 compression, crypto and action-plan helpers. Managed raw sends require a
 current TCP or UDP action and preserve its flow, mark and output device.
 Managed timers use native scheduling with names and callbacks scoped to the
-selected binding. The `stat` helper reads metadata at arbitrary host paths
-and `conntrack_feed` can access and update shared engine flow state. Those
-helpers stay in the trusted engine environment. Managed actions can use
-selected dependencies and their private per-flow state.
+selected binding. For managed callbacks, `asset_<id>` in a `blob`, `fake_blob`,
+`pattern` or `seqovl_pattern` argument can resolve a matching catalog asset in
+the selected Lua environment when saving new or edited native source. Other
+arguments are passed unchanged. Saved and imported strategies retain the
+assets in their sealed definitions without adopting same-name catalog assets.
+Only active profiles stage referenced bytes. A skipped profile retains the
+source reference without staging the asset. The `stat`
+helper reads metadata at arbitrary host paths and `conntrack_feed` reaches
+shared engine flow state. Those helpers stay in the trusted engine environment.
 
 Host loaders, `io`, unrestricted `os`, `package`, `debug`, arbitrary host paths,
 shell execution and unselected modules remain unavailable. `require` resolves

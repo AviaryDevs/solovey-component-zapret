@@ -276,12 +276,39 @@ function retarget(ctx, desync)
 end
 function multiple() return VERDICT_PASS, VERDICT_DROP end
 function invalid_flag() return VERDICT_MODIFY | 8 end
-function error_action() error("controlled action failure") end`
+function error_action() error("controlled action failure") end
+assert(type(rawsend_payload_segmented) == "function")
+assert(not pcall(rawsend_payload_segmented, {}, "outside", 0))
+assert(blob({}, "0x6162") == "ab")
+assert(blob_or_def({}, nil, "default") == "default")
+assert(blob({reasm_data = "owned"}, "reasm_data") == "owned")
+assert(not blob_exist({}, "trusted_fixture_blob"))
+assert(not pcall(blob, {}, "trusted_fixture_blob"))
+assert(not pcall(tls_mod_shim, {}, "", "sni=%trusted_fixture_blob", ""))
+function adjust_ttl(dis)
+    dis.ip.ip_ttl = 42
+end
+function segmented(ctx, desync)
+    local raw = {fwmark = desync.fwmark, ifout = desync.ifout, repeats = 2}
+    local opts = {rawsend = raw, fooling = {fool = "adjust_ttl"}}
+    local ok, result = pcall(rawsend_payload_segmented, desync, "0123456789", 2, opts)
+    if not ok then DLOG_ERR(tostring(result)) end
+    assert(ok and result)
+    assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0,
+        {rawsend = {fwmark = desync.fwmark + 1}}))
+    assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0,
+        {rawsend = {ifout = "unselected"}}))
+    assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0,
+        {fooling = {fool = "trusted_only"}}))
+    desync.dis.tcp.th_dport = desync.dis.tcp.th_dport + 1
+    assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0, opts))
+    return VERDICT_PASS
+end`
 	modules := []LuaModule{
 		{"example", LuaDraft{Origin: "external", SourceRef: "test fixture", Source: dependency}, LuaSourceDigest(dependency), LuaSourceDigest(dependency)},
 		{"operator", LuaDraft{Origin: "administrator", Source: source}, LuaSourceDigest(source), ""},
 	}
-	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action", "check_timer"})
+	program, entries, err := CompileManagedLua(0, modules, []string{"observe", "edit", "invalid", "retarget", "multiple", "invalid_flag", "error_action", "check_timer", "segmented"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,9 +329,19 @@ assert(timer_del("tick") and #timer_enum() == 0)`
 	// normal native timers and check the wrapper before it reaches the socket.
 	program = `
 local sent = 0
-rawsend = function(_, options)
+local tcp_segments = {}
+local relied_on_trusted_global = false
+trusted_fixture_blob = "separate engine resource"
+function trusted_only() relied_on_trusted_global = true end
+rawsend = function(wire, options)
     sent = sent + 1
     assert(options == nil or options.repeats == 2)
+    local dis = dissect(wire)
+    if dis.tcp then
+        assert(options.fwmark == 17 and options.ifout == "lo")
+        assert(dis.ip.ip_ttl == 42 and dis.tcp.th_dport == 443)
+        tcp_segments[#tcp_segments + 1] = {payload = dis.payload, seq = dis.tcp.th_seq}
+    end
     return true
 end
 timer_set("trusted_fixture", function() end, 60000, true)
@@ -326,20 +363,34 @@ for index = 2, 6 do
     assert(packet.dis == committed and packet.dis.payload == "new")
 end
 assert(not pcall(solovey_bind, "invalidtest", "missing_function"))
+local tcp = dissect(parse_hex("4500002800000000400600007f0000017f000001c00101bb00000064000000005010010000000000"))
+assert(tcp.tcp.th_dport == 443 and tcp.tcp.th_seq == 100)
+local tcp_packet = {dis = tcp, fwmark = 17, ifout = "lo", arg = {}, tcp_mss = 4}
+assert(solovey_managed_0_8(nil, tcp_packet) == VERDICT_PASS)
+assert(sent == 5 and #tcp_segments == 3 and not relied_on_trusted_global)
+assert(tcp_segments[1].payload == "0123" and tcp_segments[1].seq == 102)
+assert(tcp_segments[2].payload == "4567" and tcp_segments[2].seq == 106)
+assert(tcp_segments[3].payload == "89" and tcp_segments[3].seq == 110)
+assert(tcp_packet.dis.tcp.th_dport == 443)
 timer_set("verify_fixture", function()
     assert(solovey_managed_0_7(nil, packet) == VERDICT_PASS)
     print("MANAGED_LUA_CALLBACKS_VERIFIED")
     os.exit(0)
 end, 100, true)
 `
+	trustedLibrary, err := os.ReadFile(filepath.Join(root, "lua", "zapret-lib.lua"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := sealedEngineLua(t, string(trustedLibrary))
 	file := sealedEngineLua(t, program)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(root, "nfqws2"), "--intercept=0", "--uid=65534:65534",
-		"--lua-init=@"+filepath.Join(root, "lua", "zapret-lib.lua"), "--lua-init=@/proc/self/fd/3",
+		"--lua-init=@/proc/self/fd/3", "--lua-init=@/proc/self/fd/4",
 		"--filter-tcp=443", "--lua-desync="+entries[0])
 	cmd.Dir = root
-	cmd.ExtraFiles = []*os.File{file}
+	cmd.ExtraFiles = []*os.File{library, file}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "MANAGED_LUA_CALLBACKS_VERIFIED") || !strings.Contains(string(out), "managed Lua action failed") {
 		t.Fatalf("nfqws2 managed source: %v\n%s", err, out)

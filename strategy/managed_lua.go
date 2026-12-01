@@ -216,7 +216,13 @@ func compileManagedBindings(engineRoot, bundleFile string, queue uint16, loopMar
 				names = append(names, action.Function)
 			}
 		}
-		bundle, entries, err := CompileManagedLua(i, sources[i], names)
+		blobs := make(map[string]string)
+		for id := range binding.Strategy.managedBlobIDs() {
+			if data, attached := binding.Strategy.BlobData[id]; attached {
+				blobs[id] = data
+			}
+		}
+		bundle, entries, err := compileManagedLua(i, sources[i], names, blobs)
 		if err != nil {
 			return nil, nil, "", err
 		}
@@ -253,12 +259,23 @@ type LuaModule struct {
 // Host's explicit Lua delegation. It never takes a host filename from a draft.
 // The returned entry names are private to the supplied binding, in action order.
 func CompileManagedLua(binding int, modules []LuaModule, functions []string) (string, []string, error) {
+	return compileManagedLua(binding, modules, functions, nil)
+}
+
+func compileManagedLua(binding int, modules []LuaModule, functions []string, blobs map[string]string) (string, []string, error) {
 	if binding < 0 || len(modules) == 0 || len(functions) == 0 {
 		return "", nil, fmt.Errorf("%w: managed Lua requires selected sources and actions", ErrInvalidStrategy)
 	}
 	var out strings.Builder
 	out.WriteString(managedLuaLoader)
 	fmt.Fprintf(&out, "solovey_scope_timers(%d)\n", binding)
+	for _, id := range slices.Sorted(maps.Keys(blobs)) {
+		data := blobs[id]
+		if canonical, err := normalizeBlob(data); !outbounds.ValidZapretStrategyRef(id) || err != nil || canonical != data {
+			return "", nil, fmt.Errorf("%w: invalid or missing managed Lua blob %q", ErrInvalidStrategy, id)
+		}
+		fmt.Fprintf(&out, "env[%q] = assert(parse_hex(%q))\n", nativeBlobRefPrefix+id, data)
+	}
 	seen := make(map[string]bool, len(modules))
 	for _, module := range modules {
 		if err := module.Draft.validate(module.ID); err != nil {

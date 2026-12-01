@@ -99,6 +99,97 @@ func TestNativeBlobArgumentIsolation(t *testing.T) {
 	}
 }
 
+func TestManagedLuaUsesOnlyReferencedBlobAssets(t *testing.T) {
+	library := LuaDraft{Origin: "administrator", Source: "function inspect() return VERDICT_PASS end"}
+	ref := LuaReference{ID: "fixture", Revision: library.Revision()}
+	c := Catalog{Schema: CatalogSchema, Records: map[string]Record{}, LuaDrafts: map[string]LuaDraft{"fixture": library},
+		BlobAssets: map[string]string{"used": "6162", "idle": "b1ff"}}
+	const active = "--filter-tcp=443 --lua-desync=inspect:fake_blob=asset_used"
+	const paused = "\n--new=paused --skip --filter-tcp=8443 --lua-desync=inspect:fake_blob=asset_idle"
+	raw := active + paused
+	record, err := c.SealDraft(Draft{ID: "fixture", Name: "Fixture", Raw: &raw, ManagedLua: []LuaReference{ref}})
+	if err != nil || len(record.Definition.BlobData) != 1 || record.Definition.BlobData["used"] != "6162" {
+		t.Fatalf("managed blob definition = %v, %v", record.Definition.BlobData, err)
+	}
+	activeOnly, err := c.SealDraft(Draft{ID: "fixture", Name: "Fixture", Raw: new(active), ManagedLua: []LuaReference{ref}})
+	if err != nil || activeOnly.Definition.Revision != record.Definition.Revision || record.Raw != raw {
+		t.Fatalf("skipped profile changed the active revision or lost its source: %v", err)
+	}
+	modules, err := c.SelectedLua([]LuaReference{ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _, program, err := CompileManagedBindings("/engine", "/run/managed.lua", 42, 0x40000000,
+		[]MarkedStrategy{{record.Definition, 0x10000}}, [][]LuaModule{modules}, false, false)
+	if err != nil || !slices.Contains(args, "--lua-desync=solovey_managed_0_0:fake_blob=asset_used") ||
+		!strings.Contains(program, `env["asset_used"] = assert(parse_hex("6162"))`) || strings.Contains(program, `env["asset_idle"]`) ||
+		strings.Contains(strings.Join(args, " "), "--blob=") {
+		t.Fatalf("selected blob alias was not kept inside its Lua environment: %v, %v", args, err)
+	}
+	c.Records[record.Definition.ID] = record
+	updatedIdle := "cafe"
+	nextIdle, err := c.WithNamedBlob("idle", &updatedIdle)
+	if err != nil || nextIdle.Records[record.Definition.ID].Definition.Revision != record.Definition.Revision {
+		t.Fatalf("editing a paused asset changed the active revision: %v", err)
+	}
+	enabled := strings.Replace(raw, " --skip", "", 1)
+	resumed, err := nextIdle.SealDraft(Draft{ID: "fixture", Name: "Fixture", Raw: &enabled, ManagedLua: []LuaReference{ref}})
+	if err != nil || len(resumed.Definition.BlobData) != 2 || resumed.Definition.BlobData["idle"] != updatedIdle {
+		t.Fatalf("enabling the profile did not resolve its current asset: %v, %v", resumed.Definition.BlobData, err)
+	}
+	changed := "6364"
+	next, err := c.WithNamedBlob("used", &changed)
+	if err != nil || next.Records[record.Definition.ID].Definition.Revision == record.Definition.Revision || next.Records[record.Definition.ID].Raw != raw {
+		t.Fatalf("editing a selected asset did not reseal the strategy: %v", err)
+	}
+	if _, err := c.WithNamedBlob("used", nil); err == nil {
+		t.Fatal("deleted a managed Lua dependency")
+	}
+}
+
+func TestManagedLuaPreservesExistingAssetLikeArgument(t *testing.T) {
+	library := LuaDraft{Origin: "administrator", Source: `asset_local = "fixture"; function inspect() return VERDICT_PASS end`}
+	ref := LuaReference{ID: "fixture", Revision: library.Revision()}
+	c := emptyPresetCatalog()
+	c.LuaDrafts = map[string]LuaDraft{"fixture": library}
+	const raw = "--filter-tcp=443 --lua-desync=inspect:pattern=asset_local"
+	strategy, err := c.SealDraft(Draft{ID: "fixture", Name: "Fixture", Raw: new(raw), ManagedLua: []LuaReference{ref}})
+	if err != nil || len(strategy.Definition.BlobData) != 0 {
+		t.Fatalf("ordinary Lua argument was interpreted as a required catalog asset: %v", err)
+	}
+	c.Records[strategy.Definition.ID] = strategy
+	const data = "abcd"
+	next, err := c.WithNamedBlob("local", new(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Validate(); err != nil || next.Records["fixture"].Definition.Revision != strategy.Definition.Revision {
+		t.Fatalf("an unrelated catalog asset invalidated a saved Lua strategy: %v", err)
+	}
+	saved, err := next.SealDraft(Draft{ID: "fixture", Name: "Renamed fixture", Raw: new(raw), ManagedLua: []LuaReference{ref}})
+	if err != nil || saved.Definition.Revision != strategy.Definition.Revision {
+		t.Fatalf("saving unchanged options selected a same-name catalog asset: %v", err)
+	}
+	modules, err := next.SelectedLua(saved.Definition.ManagedLua)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _, program, err := CompileManagedBindings("/engine", "/run/managed.lua", 42, 0x40000000,
+		[]MarkedStrategy{{saved.Definition, 0x10000}}, [][]LuaModule{modules}, false, false)
+	if err != nil || !slices.Contains(args, "--lua-desync=solovey_managed_0_0:pattern=asset_local") ||
+		strings.Contains(program, `env["asset_local"]`) {
+		t.Fatalf("the script-owned argument was not passed through: %v", err)
+	}
+	transfer, err := c.Export("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := next.WithTransfer("copy", transfer)
+	if err != nil || len(imported.Records["copy"].Definition.BlobData) != 0 {
+		t.Fatalf("import silently selected a same-name catalog asset: %v", err)
+	}
+}
+
 func TestNativeBlobRejectsUnsafeInput(t *testing.T) {
 	c := Catalog{Schema: CatalogSchema, Records: map[string]Record{}}
 	for _, data := range []string{"", "0x41", "A", "@/etc/passwd", "41 42", strings.Repeat("ab", MaxNativeBlobBytes+1)} {
