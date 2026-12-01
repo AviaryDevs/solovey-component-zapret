@@ -285,7 +285,9 @@ end
 function segmented(ctx, desync)
     local raw = {fwmark = desync.fwmark, ifout = desync.ifout, repeats = 2}
     local opts = {rawsend = raw, fooling = {fool = "adjust_ttl"}}
-    assert(rawsend_payload_segmented(desync, "0123456789", 2, opts))
+    local ok, result = pcall(rawsend_payload_segmented, desync, "0123456789", 2, opts)
+    if not ok then DLOG_ERR(tostring(result)) end
+    assert(ok and result)
     assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0,
         {rawsend = {fwmark = desync.fwmark + 1}}))
     assert(not pcall(rawsend_payload_segmented, desync, "blocked", 0,

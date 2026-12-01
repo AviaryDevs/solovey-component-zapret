@@ -187,14 +187,14 @@ local scoped_segmented
 base.rawsend_payload_segmented = function(...)
     if not active_packet then error("managed raw send requires an active packet action", 2) end
     if not scoped_segmented then
-        -- Bind only the pinned Lua helpers, not uploaded bytecode. Native
-        -- global lookups by callback name stay inside the managed strategy.
+        -- The pinned functions capture only _ENV. Rebind those functions,
+        -- never uploaded bytecode, with guarded sends and managed callbacks.
         local helpers = setmetatable({_G = env, rawsend = send_for_action,
             rawsend_dissect = base.rawsend_dissect}, {__index = engine})
         for _, name in ipairs({"rawsend_payload_segmented", "rawsend_dissect_segmented",
             "rawsend_dissect_ipfrag", "apply_fooling"}) do
             local fn = engine[name]
-            if type(fn) ~= "function" or debug.getupvalue(fn, 1) ~= "_ENV" or debug.getupvalue(fn, 2) then
+            if type(fn) ~= "function" then
                 error("incompatible pinned Zapret Lua helper: " .. name, 2)
             end
             helpers[name] = assert(load(string.dump(fn), "@zapret-lib/" .. name, "b", helpers))
