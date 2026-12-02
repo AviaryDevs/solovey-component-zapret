@@ -56,6 +56,10 @@ export default { zapretCatalog: {
   templateDetails: {
     'tls-split': { name: 'TLS split', description: 'One TCP profile for TLS ClientHello on port 443.' },
     'web-tcp-quic': { name: 'Web TCP and QUIC', description: 'Ordered TLS and QUIC profiles on port 443, with the pinned built-in QUIC asset.' },
+    'tls-pass-exception': { name: 'TLS with a pass exception', description: 'Matching TLS traffic passes unchanged before the split profile. Includes an example domain.' },
+    'tcp-window': { name: 'TCP window size', description: 'Changes the outgoing TCP window for selected port 443 flows.' },
+    'tls-inactive-ipset': { name: 'TLS with a staged IP set profile', description: 'Includes a disabled TCP profile with an example IP address. Only the TLS profile is loaded.' },
+    'tls-circular': { name: 'TLS Circular', description: 'Two TCP split variants. Requires a path that can observe TCP replies.' },
     'windows-interception': { name: 'Windows interception example', description: 'Windows interception and script loading are not admitted by Solovey.' },
   },
   profileCount: 'Profiles: {count}', unassigned: 'Unassigned', nativeOnlyLabel: 'Native only',

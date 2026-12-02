@@ -371,8 +371,15 @@ func TestFrozenTemplatesAdmitOnlyAdaptedDefinitions(t *testing.T) {
 			if review.Record == nil {
 				return
 			}
-			if !review.Record.VisualEditable() {
-				t.Fatal("an adapted template needs to be editable in both modes")
+			switch template.ID {
+			case "tls-split", "web-tcp-quic":
+				if !review.Record.VisualEditable() {
+					t.Fatal("an existing visual template lost its editable representation")
+				}
+			case "tls-pass-exception", "tcp-window", "tls-inactive-ipset":
+				if review.Record.VisualEditable() {
+					t.Fatal("the visual editor must not rewrite the native-only options")
+				}
 			}
 			origin := review.Record.Origin
 			if origin == nil || origin.TemplateID != template.ID || origin.ReferenceCommit != template.Commit ||
@@ -392,6 +399,61 @@ func TestFrozenTemplatesAdmitOnlyAdaptedDefinitions(t *testing.T) {
 			copy, preview, err := base.PreparePreset("template-copy", PresetInput{Format: "zip", Content: data})
 			if err != nil || preview.Record == nil || copy.Revision() != next.Revision() {
 				t.Fatalf("template origin or edited source did not survive the existing ZIP transfer: %+v, %v", preview, err)
+			}
+		})
+	}
+}
+
+func TestRefreshedPortablePresetPlans(t *testing.T) {
+	for _, tc := range []struct {
+		id          string
+		profileIDs  []string
+		orderedArgs []string
+		needsReturn bool
+	}{
+		{"tls-pass-exception", []string{"pass-exception", "tls-split"}, []string{
+			"--hostlist-domains=exempt.example.test", "--out-range=-d8", "--lua-desync=pass", "--lua-desync=multisplit:pos=2",
+		}, false},
+		{"tcp-window", []string{"tcp-window"}, []string{"--payload=empty", "--out-range=-d8", "--lua-desync=wssize:wsize=1:scale=1"}, false},
+		{"tls-inactive-ipset", []string{"tls-split"}, []string{"--filter-tcp=443", "--lua-desync=multisplit:pos=2"}, false},
+		{"tls-circular", []string{"tls-circular"}, []string{
+			"--in-range=-n32", "--in-range=x", "--lua-desync=multisplit:pos=17:strategy=1", "--lua-desync=multisplit:pos=9:strategy=2",
+		}, true},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			base := emptyPresetCatalog()
+			_, review, err := base.PreparePreset("adaptation", PresetInput{Format: "template", TemplateID: tc.id})
+			if err != nil || review.Record == nil || base.Revision() != emptyPresetCatalog().Revision() {
+				t.Fatalf("preset preview failed or changed the catalog: %+v, %v", review, err)
+			}
+			def := review.Record.Definition
+			if !slices.EqualFunc(def.Profiles, tc.profileIDs, func(p Profile, want string) bool { return p.ID == want }) ||
+				def.NeedsReturn != tc.needsReturn || len(def.ManagedLua) != 0 || len(def.BlobData) != 0 ||
+				review.Record.Raw != review.Source || review.Record.Origin.ReferenceCommit != presetRefreshCommit {
+				t.Fatalf("unexpected profiles, admission scope, or source: %+v", review.Record)
+			}
+			bindings := []MarkedStrategy{{Strategy: def, QueueMark: 0x120000}}
+			argv, err := CompileBindings("/engine", 401, 0x40000000, bindings)
+			if tc.needsReturn {
+				if err != errReturnObservationUnavailable {
+					t.Fatalf("Circular unexpectedly compiled without a return path: %v", err)
+				}
+				argv, _, err = CompileBindingsForReturnPath("/engine", 401, 0x40000000, bindings, false)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.id == "tls-inactive-ipset" {
+				if !strings.Contains(review.Source, "--skip\n") || strings.Contains(strings.Join(argv, " "), "198.51.100.2") || slices.Contains(argv, "--filter-tcp=8443") {
+					t.Fatalf("the staged IP set profile was lost or activated: %v", argv)
+				}
+			}
+			for _, want := range tc.orderedArgs {
+				position := slices.Index(argv, want)
+				if position < 0 {
+					t.Fatalf("compiled args lost %q in order: %v", want, argv)
+				}
+				argv = argv[position+1:]
 			}
 		})
 	}

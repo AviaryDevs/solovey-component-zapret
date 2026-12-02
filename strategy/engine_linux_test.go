@@ -186,7 +186,13 @@ func validatePresetEngine(t *testing.T, root string, input PresetInput) {
 	if err != nil || review.Record == nil {
 		t.Fatalf("preset admission: %v, %+v", err, review.Issues)
 	}
-	argv, err := CompileBindings(root, 401, 0x40000000, []MarkedStrategy{{Strategy: review.Record.Definition, QueueMark: 0x120000}})
+	bindings := []MarkedStrategy{{Strategy: review.Record.Definition, QueueMark: 0x120000}}
+	var argv []string
+	if review.Record.Definition.NeedsReturn {
+		argv, _, err = CompileBindingsForReturnPath(root, 401, 0x40000000, bindings, false)
+	} else {
+		argv, err = CompileBindings(root, 401, 0x40000000, bindings)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
