@@ -414,7 +414,7 @@ func TestRefreshedPortablePresetPlans(t *testing.T) {
 		{"tls-pass-exception", []string{"pass-exception", "tls-split"}, []string{
 			"--hostlist-domains=exempt.example.test", "--out-range=-d8", "--lua-desync=pass", "--lua-desync=multisplit:pos=2",
 		}, false},
-		{"tcp-window", []string{"tcp-window"}, []string{"--out-range=-d8", "--lua-desync=wssize:wsize=1:scale=1"}, false},
+		{"tcp-window", []string{"tcp-window"}, []string{"--payload=empty", "--out-range=-d8", "--lua-desync=wssize:wsize=1:scale=1"}, false},
 		{"tls-inactive-ipset", []string{"tls-split"}, []string{"--filter-tcp=443", "--lua-desync=multisplit:pos=2"}, false},
 		{"tls-circular", []string{"tls-circular"}, []string{
 			"--in-range=-n32", "--in-range=x", "--lua-desync=multisplit:pos=17:strategy=1", "--lua-desync=multisplit:pos=9:strategy=2",
