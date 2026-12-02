@@ -62,6 +62,7 @@ var presetTemplates = []PresetTemplate{
 	refreshedTemplate("tcp-window", "TCP window size", "Change the outgoing advertised TCP window on selected port 443 flows using the pinned engine's wssize action.", 1,
 		"Default + YouTube no QUIC + wssize.txt", "e394124a7a16cffd8c5217788eb581970aa995bf", `--name=tcp-window
 --filter-tcp=443
+--payload=empty
 --out-range=-d8
 --lua-desync=wssize:wsize=1:scale=1
 `),
