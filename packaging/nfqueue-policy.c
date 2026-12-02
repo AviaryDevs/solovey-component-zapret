@@ -23,6 +23,16 @@ int __wrap_nfq_set_queue_flags(struct nfq_q_handle *queue, uint32_t mask, uint32
 					flags & ~NFQA_CFG_F_FAIL_OPEN);
 }
 
+// The broker checks this ELF note before starting the engine. An older
+// executable must not get a window in which it can outlive its broker.
+static const struct {
+	uint32_t namesz, descsz, type;
+	char name[8];
+	uint32_t version;
+} broker_guard_abi __attribute__((used, retain, aligned(4), section(".note.solovey.lifetime"))) = {
+	8, 4, 1, "Solovey", 1,
+};
+
 static int broker_guard_fd;
 
 static void *watch_broker(void *unused)

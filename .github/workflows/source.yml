@@ -46,6 +46,7 @@ jobs:
           bash scripts/build-nfqws2.sh "$RUNNER_TEMP/nfqws2-b"
           cd "$RUNNER_TEMP/nfqws2-b"
           sha256sum -c "$RUNNER_TEMP/nfqws2-a/SHA256SUMS"
+          readelf -W -n nfqws2 | grep -E '[[:space:]]Solovey[[:space:]]+0x00000004[[:space:]]'
       - name: Validate the component's compiled argv without packet interception
         run: |
           SOLOVEY_TEST_ENGINE_ROOT="$RUNNER_TEMP/nfqws2-a" go test -count=1 -run '^TestPinnedEngineValidatesProfiles$' -v ./strategy
