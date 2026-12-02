@@ -18,10 +18,10 @@ printf '%s  %s\n' "$checksum" "$scratch/source.tar.gz" | sha256sum -c -
 mkdir "$scratch/source"
 tar -xzf "$scratch/source.tar.gz" --strip-components=1 -C "$scratch/source"
 export SOURCE_DATE_EPOCH="$epoch" LC_ALL=C TZ=UTC
-gcc -std=c99 -Wall -Wextra -Werror -fPIC -c "$root/packaging/nfqueue-policy.c" \
+gcc -std=c99 -Wall -Wextra -Werror -fPIC -pthread -c "$root/packaging/nfqueue-policy.c" \
   -o "$scratch/source/nfq2/solovey-nfqueue-policy.o"
 make -C "$scratch/source/nfq2" CC=gcc LUA_JIT=0 LUA_VER=5.4 \
-  LIBS=solovey-nfqueue-policy.o 'LDFLAGS_PIE=-pie -Wl,--wrap=nfq_set_queue_flags'
+  'LIBS=solovey-nfqueue-policy.o -pthread' 'LDFLAGS_PIE=-pie -Wl,--wrap=nfq_set_queue_flags'
 mkdir -- "$out"
 mkdir -- "$out/lua"
 install -m 0755 "$scratch/source/nfq2/nfqws2" "$out/nfqws2"
