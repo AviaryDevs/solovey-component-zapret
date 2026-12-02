@@ -11,10 +11,26 @@ the largest is 50,093 bytes. The inventory used the tagged trees under
 `src/presets`, `src/profile`, `src/lists`, `src/fakes`, `src/blockcheck`,
 `src/ui` and `src/app`, including the portable archive and editor flows.
 The public templates identify the individual reference Git blobs. TLS split
-and Web TCP/QUIC are locally authored adaptations of a representative profile
-pattern, not translations of an entire Windows configuration. The Windows
-example is review-only. No GUI code, Lua, archives, icons, list data, or
-binary assets were copied from the reference.
+and Web TCP/QUIC use the original reference. Four additional Linux templates
+use portable patterns from the frozen `47a1b0d7c4acb0426bdaf0c2f03a40df458a7e91`
+snapshot (140 `winws2` documents). All are locally authored adaptations, not
+translations of an entire Windows configuration. The Windows example is
+review-only. No GUI code, Lua, archives, icons, list data, or binary assets
+were copied from the reference.
+
+| Portable pattern | Linux template and boundary |
+| --- | --- |
+| Ordered `pass` exclusions | `tls-pass-exception` uses an example domain, not the GUI domain list. Its native `pass` profile precedes the TLS action. |
+| `wssize` | `tcp-window` uses the pinned action and the bounded outgoing range. It does not include the source preset's service lists or subsequent GUI action chain. `wssize_ramp` requires a compatible explicitly selected Lua source. |
+| Staged `--skip` profile | `tls-inactive-ipset` illustrates an inactive native profile with an example IP. Its text survives export; it adds no ports, lists or actions to the engine. |
+| TCP Circular | `tls-circular` uses two pinned native split variants and a bounded incoming window. The installed path must support the TCP return contract. GUI-specific variants and UDP Circular are not implied. |
+
+Preview and save create a separate editable Linux strategy. Neither operation
+changes the selected network path or activates the engine. Native-only options
+stay in the raw editor. Portable packages may resolve their declared data through
+the existing import flow; independent GUI dependencies are not substituted or
+granted execution consent. Exact Windows files stay in review, including their
+original text and platform/dependency issues.
 
 ### Frozen corpus dispositions
 

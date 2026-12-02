@@ -56,6 +56,10 @@ export default { zapretCatalog: {
   templateDetails: {
     'tls-split': { name: 'Разделение TLS', description: 'Один TCP-профиль для TLS ClientHello на порту 443.' },
     'web-tcp-quic': { name: 'Веб: TCP и QUIC', description: 'Упорядоченные профили TLS и QUIC на порту 443 со встроенными данными QUIC.' },
+    'tls-pass-exception': { name: 'TLS с исключением', description: 'Подходящий TLS-трафик проходит без изменений до профиля разделения. Указан пример домена.' },
+    'tcp-window': { name: 'Размер окна TCP', description: 'Меняет исходящее объявляемое окно TCP для выбранных потоков на порту 443.' },
+    'tls-inactive-ipset': { name: 'TLS с неактивным IP-профилем', description: 'Содержит выключенный TCP-профиль с примером адреса. Движок загружает только TLS-профиль.' },
+    'tls-circular': { name: 'TLS Circular', description: 'Два варианта разделения TCP. Нужен путь с наблюдением ответного TCP-трафика.' },
     'windows-interception': { name: 'Пример перехвата Windows', description: 'Solovey не допускает параметры перехвата Windows и загрузку скриптов.' },
   },
   profileCount: 'Профилей: {count}', unassigned: 'Не назначена', nativeOnlyLabel: 'Только параметры nfqws2',
