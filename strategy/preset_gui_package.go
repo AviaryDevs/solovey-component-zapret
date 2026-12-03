@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 const guiPresetFormat = "zapretgui-portable-preset"

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 const (

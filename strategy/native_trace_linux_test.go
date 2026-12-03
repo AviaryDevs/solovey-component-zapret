@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 func TestPinnedEngineReportsMatchedNativeProfiles(t *testing.T) {

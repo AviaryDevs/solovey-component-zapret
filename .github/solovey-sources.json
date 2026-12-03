@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "references": {
+    "component-zapret.module": "github.com/AviaryDevs/solovey-component-zapret",
+    "host.module": "github.com/AviaryDevs/solovey-host"
+  },
+  "registryProjectionSHA256": "01cbcb34e5ffd2091d7240047a2a204ea1e6881acb9291407f0b2ad57da14b22"
+}

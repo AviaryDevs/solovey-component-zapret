@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 // Circular selects among ordered native TCP splits. The pinned engine owns

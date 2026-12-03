@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 const rangedActionFixture = "\t--name=ranged --filter-tcp=80\r\n" +

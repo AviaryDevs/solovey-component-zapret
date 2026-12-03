@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 const referenceRaw = "--filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=fake:blob=asset_fixture:repeats=1"

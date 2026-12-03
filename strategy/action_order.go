@@ -3,7 +3,7 @@ package strategy
 import (
 	"fmt"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 // NativeActionRef records the source order of actions that are otherwise kept

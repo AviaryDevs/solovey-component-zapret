@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 //go:embed managed_lua.lua

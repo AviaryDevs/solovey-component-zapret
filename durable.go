@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/componenthost/durable"
+	"github.com/AviaryDevs/solovey-host/componenthost/durable"
 )
 
 // CatalogOwner participates in the existing installed component lifecycle.

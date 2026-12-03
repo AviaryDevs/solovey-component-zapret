@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 var errOutRangeSyntax = errors.New("outgoing range requires a, x, or a counter range such as -d3 or n2<n8")
