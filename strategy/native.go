@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 var ErrUnsupportedCustomLua = errors.New("UNSUPPORTED_CUSTOM_LUA: select managed Lua source revisions instead of loading a host file or inline Lua")

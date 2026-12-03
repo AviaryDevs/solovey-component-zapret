@@ -3,7 +3,7 @@ package strategy
 import (
 	"slices"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/network/intent"
 )
 
 // Keep the old sealed representation for scopes that already fit it. Wide

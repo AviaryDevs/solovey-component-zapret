@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/MalenkiySolovey/solovey-host/componenthost"
+	"github.com/AviaryDevs/solovey-host/componenthost"
 )
 
 // ErrPacketPathUnavailable is returned by future activation adapters when

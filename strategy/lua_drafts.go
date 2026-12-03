@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 // MaxLuaSourceBytes bounds the ingestion of one Lua source, not the library.

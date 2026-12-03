@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/MalenkiySolovey/solovey-host/componenthost"
+	"github.com/AviaryDevs/solovey-host/componenthost"
 )
 
 func TestComponentHostLifecycleDoesNotCreatePacketWork(t *testing.T) {

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/MalenkiySolovey/solovey-component-zapret/strategy"
-	"github.com/MalenkiySolovey/solovey-host/hostref"
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-component-zapret/strategy"
+	"github.com/AviaryDevs/solovey-host/hostref"
+	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 type source map[string]strategy.Strategy

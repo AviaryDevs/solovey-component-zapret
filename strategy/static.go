@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/MalenkiySolovey/solovey-host/network/intent"
-	"github.com/MalenkiySolovey/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-host/outbounds"
 )
 
 const Schema = "solovey.zapret-strategy/v1"
