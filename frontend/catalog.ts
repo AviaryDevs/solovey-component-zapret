@@ -53,6 +53,7 @@ export interface StrategyReference {
   strategyRef: string
   enabled: boolean
   state: 'off' | 'applied' | 'pending' | 'blocked'
+  degraded?: boolean
   desiredRevision?: string
   appliedRevision?: string
   queue?: number
