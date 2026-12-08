@@ -14,7 +14,7 @@
       <section class="host-summary mb-4" :aria-label="t('zapretCatalog.overview')">
         <dl class="summary-facts">
           <div><dt>{{ t('zapretCatalog.host') }}</dt><dd>{{ hostLabel }}</dd></div>
-          <div><dt>{{ t('zapretCatalog.component') }}</dt><dd>{{ t(view.ready ? 'zapretCatalog.started' : 'zapretCatalog.unavailableShort') }}</dd></div>
+          <div><dt>{{ t('zapretCatalog.component') }}</dt><dd>{{ t(!view.ready ? 'zapretCatalog.unavailableShort' : degradedCount ? 'zapretCatalog.states.degraded' : 'zapretCatalog.started') }}</dd></div>
           <div><dt>{{ t('zapretCatalog.engine') }}</dt><dd :title="view.engineCommit">{{ view.engineVersion ?? t('zapretCatalog.unknown') }}</dd></div>
           <div><dt>{{ t('zapretCatalog.activeBindings') }}</dt><dd>{{ appliedCount }} / {{ enabledCount }}</dd></div>
         </dl>
@@ -137,6 +137,7 @@
     </section>
     <section v-if="section === 'runtime'" aria-labelledby="zapret-binding-status">
       <h2 id="zapret-binding-status" class="text-subtitle-1 mb-2">{{ t('zapretCatalog.bindings') }}</h2>
+      <v-alert v-if="degradedCount" type="warning" variant="tonal" class="mb-3" role="status">{{ t('zapretCatalog.recoveryInProgress') }}</v-alert>
       <v-alert v-if="!view.ready" type="warning" variant="tonal" class="mb-3">{{ t('zapretCatalog.unavailable') }}</v-alert>
       <details class="text-body-2 mb-3">
         <summary>{{ t('zapretCatalog.platformScope') }}</summary>
@@ -151,7 +152,7 @@
             <td class="text-break runtime-name">{{ ref.outboundRef }}</td>
             <td class="text-break runtime-name">{{ view.catalog.records[ref.strategyRef]?.name ?? ref.strategyRef }}</td>
             <td class="py-2">
-              <v-chip :color="stateColors[ref.state]" size="small" variant="tonal" class="runtime-state">{{ t(`zapretCatalog.states.${ref.state}`) }}</v-chip>
+              <v-chip :color="stateColors[bindingState(ref)]" size="small" variant="tonal" class="runtime-state">{{ t(`zapretCatalog.states.${bindingState(ref)}`) }}</v-chip>
               <div v-if="ref.state === 'applied'" class="text-caption text-break">
                 <template v-if="ref.nativeMatches?.profiles?.length">
                   {{ t('zapretCatalog.observedProfiles') }}: <code>{{ ref.nativeMatches.profiles.join(', ') }}</code>
@@ -456,8 +457,10 @@ const namedLists = computed(() => Object.entries(view.value?.catalog.lists ?? {}
 const namedBlobs = computed(() => Object.entries(view.value?.catalog.blobAssets ?? {}).sort(([a], [b]) => a.localeCompare(b)))
 const enabledCount = computed(() => view.value?.references.filter(ref => ref.enabled).length ?? 0)
 const appliedCount = computed(() => view.value?.references.filter(ref => ref.state === 'applied').length ?? 0)
+const bindingState = (ref: StrategyReference) => ref.degraded ? 'degraded' : ref.state
+const degradedCount = computed(() => view.value?.references.filter(ref => ref.degraded).length ?? 0)
 const unverifiedCount = computed(() => view.value?.references.filter(ref => ref.state === 'blocked').length ?? 0)
-const stateColors: Record<StrategyReference['state'], string | undefined> = { applied: 'success', pending: 'warning', blocked: 'warning', off: undefined }
+const stateColors: Record<ReturnType<typeof bindingState>, string | undefined> = { applied: 'success', pending: 'warning', blocked: 'warning', degraded: 'warning', off: undefined }
 const matches = (term: string | null, ...values: string[]) => values.some(value => value.toLocaleLowerCase().includes(term?.trim().toLocaleLowerCase() ?? ''))
 const profileTransports = (profile: Profile) => profile.udpPorts?.length || profile.udpPortRanges?.length ? ['tcp', 'udp'] : [profile.protocol]
 const filteredRecords = computed(() => records.value.filter(record => matches(search.value, record.name, record.definition.id,
@@ -521,9 +524,9 @@ const hasManagedDependencies = (record: StrategyRecord) => !!Object.keys(record.
   || record.definition.profiles.some(profile => !!profile.quicBlobRef)
 const transports = (record: StrategyRecord) => [...new Set(record.definition.profiles.flatMap(profileTransports))].map(protocol => protocol.toUpperCase()).join(' / ')
 function recordStatus(record: StrategyRecord) {
-  const states = new Set(refsFor(record.definition.id).map(ref => ref.state))
+  const states = new Set(refsFor(record.definition.id).map(bindingState))
   if (!states.size) return t('zapretCatalog.unassigned')
-  const state = (['blocked', 'pending', 'applied', 'off'] as const).find(value => states.has(value))
+  const state = (['degraded', 'blocked', 'pending', 'applied', 'off'] as const).find(value => states.has(value))
   return t(`zapretCatalog.states.${state}`)
 }
 const affected = computed(() => refsFor(activeID.value).filter(ref => ref.enabled))
