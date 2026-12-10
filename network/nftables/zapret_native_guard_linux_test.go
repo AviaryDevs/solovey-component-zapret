@@ -19,8 +19,8 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/processevidence"
 	platform "github.com/AviaryDevs/solovey-ui/internal/deployment"
-	"github.com/AviaryDevs/solovey-ui/internal/ops/processevidence"
 	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
