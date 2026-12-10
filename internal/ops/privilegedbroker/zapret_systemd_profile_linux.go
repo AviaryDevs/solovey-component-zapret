@@ -26,6 +26,7 @@ import (
 	packetfilter "github.com/AviaryDevs/solovey-ui/network/nftables"
 	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/google/nftables"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -40,17 +41,22 @@ const (
 )
 
 type installedZapretLayout struct {
-	engineRoot    string
-	inventory     string
-	profileSchema string
+	engineRoot       string
+	inventory        string
+	profileSchema    string
+	readProcdProfile ReadProcdZapretProfile
 }
+
+// ReadProcdZapretProfile selects the profile from installed deployment facts,
+// not from the Panel request. The broker still performs the trusted file read.
+type ReadProcdZapretProfile func(defaultPath string, read func(path string, mountID uint64) ([]byte, error)) ([]byte, error)
 
 func zapretInstallationLayout(transport TransportMode) (installedZapretLayout, bool) {
 	switch transport {
 	case SystemdActivated:
-		return installedZapretLayout{zapretEngineRoot, zapretInventory, planner.ZapretSystemdBackend}, true
+		return installedZapretLayout{engineRoot: zapretEngineRoot, inventory: zapretInventory, profileSchema: planner.ZapretSystemdBackend}, true
 	case StandaloneOwned:
-		return installedZapretLayout{zapretPackageEngineRoot, zapretPackageInventory, zapretProcdProfileSchema}, true
+		return installedZapretLayout{engineRoot: zapretPackageEngineRoot, inventory: zapretPackageInventory, profileSchema: zapretProcdProfileSchema}, true
 	default:
 		return installedZapretLayout{}, false
 	}
@@ -211,7 +217,7 @@ func (p installedZapretProfile) verifyTUN(ctx context.Context, req *zapretactiva
 	return planner.CheckZapretEgressAdmission(ctx, ingress)
 }
 
-var errZapretProcdProfile = errors.New("an operator-pinned procd Zapret profile is missing or invalid")
+var errZapretProcdProfile = errors.New("an operator-pinned procd Zapret profile is missing or invalid; verify the profile location and any selected storage mount")
 
 func readInstalledZapretProfile(layout installedZapretLayout) (installedZapretProfile, error) {
 	if layout.profileSchema == planner.ZapretSystemdBackend {
@@ -236,7 +242,16 @@ func readInstalledZapretProfile(layout installedZapretLayout) (installedZapretPr
 		return installedZapretProfile{}, errors.New("the Zapret component is not installed")
 	}
 	var profile installedZapretProfile
-	data, err = readZapretAsset(zapretProfilePath, 32<<10)
+	if layout.procd() {
+		if layout.readProcdProfile == nil {
+			return installedZapretProfile{}, errZapretProcdProfile
+		}
+		data, err = layout.readProcdProfile(zapretProfilePath, func(path string, mountID uint64) ([]byte, error) {
+			return readZapretAssetOnMount(path, 32<<10, mountID)
+		})
+	} else {
+		data, err = readZapretAsset(zapretProfilePath, 32<<10)
+	}
 	if err != nil || decodeStrict(data, &profile) != nil || profile.Schema != layout.profileSchema ||
 		!digestPattern.MatchString(profile.EngineDigest) {
 		if layout.procd() {
@@ -339,6 +354,10 @@ func verifyZapretReplyAsset(layout installedZapretLayout) error {
 }
 
 func readZapretAsset(path string, maxSize int64) ([]byte, error) {
+	return readZapretAssetOnMount(path, maxSize, 0)
+}
+
+func readZapretAssetOnMount(path string, maxSize int64, mountID uint64) ([]byte, error) {
 	// Directories and files are trusted deployment assets; neither Panel nor
 	// the engine's post-drop UID can replace the executable, profile or Lua.
 	for parent := filepath.Dir(path); ; parent = filepath.Dir(parent) {
@@ -363,6 +382,13 @@ func readZapretAsset(path string, maxSize int64) ([]byte, error) {
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, errors.New("installed Zapret asset changed during open")
 	}
+	if mountID != 0 {
+		var identity unix.Statx_t
+		if err := unix.Statx(int(file.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &identity); err != nil ||
+			identity.Mask&unix.STATX_MNT_ID == 0 || identity.Mnt_id != mountID {
+			return nil, errors.New("installed Zapret asset is not on the verified storage mount")
+		}
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
 	if err != nil || int64(len(data)) != info.Size() {
 		return nil, errors.New("installed Zapret asset changed during read")
@@ -375,15 +401,24 @@ func rootOwnedZapretAsset(info os.FileInfo) bool {
 	return ok && stat.Uid == 0 && info.Mode()&(os.ModeSetuid|os.ModeSetgid|0o022) == 0
 }
 
-func observeInstalledZapretNetwork(ctx context.Context, interfaceName string, ipv6 bool, tun *planner.ZapretTUNScope, replies, hasDeny, fw4 bool, verifyActive func(context.Context) error) (planner.ZapretEgress, []uint16, error) {
-	if err := checkZapretForeignHooks(ctx, tun, replies, hasDeny, fw4, verifyActive); err != nil {
+func observeInstalledZapretNetwork(ctx context.Context, interfaceName string, ipv6 bool, tun *planner.ZapretTUNScope, replies, hasDeny bool, fw4 zapretFW4Policy, verifyActive func(context.Context) error) (planner.ZapretEgress, []uint16, error) {
+	if err := checkZapretPacketHooks(ctx, tun, replies, hasDeny, fw4, verifyActive); err != nil {
 		return planner.ZapretEgress{}, nil, err
+	}
+	if fw4 == zapretFW4Stock {
+		if _, err := packetfilter.VerifyZapretFW4Marks(ctx, 0); err != nil {
+			return planner.ZapretEgress{}, nil, fmt.Errorf("%w: cannot verify firewall mark handling: %v", errZapretForeignHooks, err)
+		}
 	}
 	iface, err := net.InterfaceByName(interfaceName)
 	if err != nil || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 		return planner.ZapretEgress{}, nil, errors.New("the approved Zapret egress interface is unavailable")
 	}
-	if err := planner.CheckZapretEgressAdmission(ctx, iface.Index); err != nil {
+	checkEgress := planner.CheckZapretEgressAdmission
+	if fw4 == zapretFW4Stock {
+		checkEgress = planner.CheckManagedZapretEgressAdmission
+	}
+	if err := checkEgress(ctx, iface.Index); err != nil {
 		return planner.ZapretEgress{}, nil, err
 	}
 	egress, err := planner.ObserveZapretLinuxEgress(ctx, int32(iface.Index), true, ipv6)
@@ -425,6 +460,17 @@ var errZapretReplyHook = errors.New("a foreign INPUT hook occupies the Circular 
 var errZapretForeignHooks = errors.New("foreign packet hooks conflict with the Zapret profile")
 
 func checkZapretForeignHooks(ctx context.Context, tun *planner.ZapretTUNScope, replies, hasDeny, fw4 bool, verifyActive func(context.Context) error) error {
+	return checkZapretPacketHooks(ctx, tun, replies, hasDeny, existingZapretFW4Policy(fw4), verifyActive)
+}
+
+func existingZapretFW4Policy(enabled bool) zapretFW4Policy {
+	if enabled {
+		return zapretFW4Overlay
+	}
+	return zapretNoFW4
+}
+
+func checkZapretPacketHooks(ctx context.Context, tun *planner.ZapretTUNScope, replies, hasDeny bool, fw4 zapretFW4Policy, verifyActive func(context.Context) error) error {
 	for _, path := range []string{"/proc/net/ip_tables_names", "/proc/net/ip6_tables_names"} {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) != 0 {
@@ -435,11 +481,15 @@ func checkZapretForeignHooks(ctx context.Context, tun *planner.ZapretTUNScope, r
 	if err != nil {
 		return err
 	}
-	return checkZapretHookInventory(ctx, chains, tun, replies, hasDeny, fw4, verifyActive)
+	return checkZapretHookPolicy(ctx, chains, tun, replies, hasDeny, fw4, verifyActive)
 }
 
 func checkZapretHookInventory(ctx context.Context, chains []*nftables.Chain, tun *planner.ZapretTUNScope, replies, hasDeny, fw4 bool, verifyActive func(context.Context) error) error {
-	if fw4 && (tun != nil || !verifiedZapretFW4Hooks(chains)) {
+	return checkZapretHookPolicy(ctx, chains, tun, replies, hasDeny, existingZapretFW4Policy(fw4), verifyActive)
+}
+
+func checkZapretHookPolicy(ctx context.Context, chains []*nftables.Chain, tun *planner.ZapretTUNScope, replies, hasDeny bool, fw4 zapretFW4Policy, verifyActive func(context.Context) error) error {
+	if fw4 != zapretNoFW4 && (tun != nil || !approvedZapretFW4Hooks(chains, fw4)) {
 		return fmt.Errorf("%w: no active, verified firewall4 coexistence policy", errZapretForeignHooks)
 	}
 	var sawActive bool
@@ -447,7 +497,7 @@ func checkZapretHookInventory(ctx context.Context, chains []*nftables.Chain, tun
 		if chain.Hooknum == nil {
 			continue
 		}
-		if fw4 && zapretFW4Chain(chain) {
+		if fw4 != zapretNoFW4 && zapretFW4Chain(chain) {
 			continue
 		}
 		// Netdev egress and inet input both have hook number 1.
