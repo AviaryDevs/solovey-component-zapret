@@ -10,8 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 	"github.com/AviaryDevs/solovey-platform/processevidence"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"golang.org/x/sys/unix"
 )
 
@@ -41,7 +42,7 @@ type ZapretNativePath struct {
 // a socket grant and is never sufficient to reactivate a previous generation.
 type ZapretPathCheckpoint struct {
 	Generation, PlanRevision        string
-	Egress                          planner.ZapretEgress
+	Egress                          routeevidence.ZapretEgress
 	SocketMark, QueueMark, LoopMark uint32
 	FinalRouteBit, TablePort        uint32
 	TableHandle                     uint64
@@ -284,7 +285,7 @@ func verifyZapretRoute(ctx context.Context, plan planner.ZapretPlan) error {
 		return err
 	}
 	approved := scope.Egress()
-	current, err := planner.ObserveZapretLinuxEgress(ctx, approved.IfIndex, approved.IPv4Gateway.IsValid(), approved.IPv6Gateway.IsValid())
+	current, err := routeevidence.ObserveZapretLinuxEgress(ctx, approved.IfIndex, approved.IPv4Gateway.IsValid(), approved.IPv6Gateway.IsValid())
 	if err != nil {
 		return err
 	}

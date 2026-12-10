@@ -10,8 +10,9 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/AviaryDevs/solovey-ui/internal/deployment"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -33,7 +34,7 @@ func TestZapretReplyRulesShareOnlySelectedTCPQueue(t *testing.T) {
 		Zapret: &planner.ZapretFacts{
 			OutboundRef: "direct", OutboundRevision: revision, Provider: "sing-box",
 			DirectSocket: true, SocketMark: true, NFQueue: true, ConntrackAccounting: true, EgressGuard: true,
-			InstalledEgress: &planner.ZapretEgress{NamespaceCookie: 11, IfIndex: 2, RouteRevision: revision,
+			InstalledEgress: &routeevidence.ZapretEgress{NamespaceCookie: 11, IfIndex: 2, RouteRevision: revision,
 				IPv4Gateway: netip.MustParseAddr("192.0.2.1"), IPv6Gateway: netip.MustParseAddr("2001:db8::1")},
 			SystemdSerial: 7, SystemdReplyGuard: true, SystemdFamilies: &planner.ZapretFamilies{
 				IPv4: planner.ZapretPorts{TCP: []uint16{80, 443}, UDP: []uint16{443}, ReplyTCP: []uint16{80}},

@@ -19,9 +19,10 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 	"github.com/AviaryDevs/solovey-platform/processevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	platform "github.com/AviaryDevs/solovey-ui/internal/deployment"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
 	ebpflink "github.com/cilium/ebpf/link"
@@ -552,7 +553,7 @@ func testGuardPacket(t *testing.T, fd int, marker []byte) bool {
 
 func testGuardPlan(t *testing.T, ifindex int, port uint16) planner.ZapretPlan {
 	t.Helper()
-	egress, err := planner.ObserveZapretLinuxEgress(t.Context(), int32(ifindex), true, false)
+	egress, err := routeevidence.ObserveZapretLinuxEgress(t.Context(), int32(ifindex), true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

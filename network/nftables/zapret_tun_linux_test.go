@@ -6,12 +6,13 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"golang.org/x/sys/unix"
 )
 
 func TestZapretTUNEstablishedInputRequiresLiveApproval(t *testing.T) {
-	scope := planner.ZapretTUNScope{
+	scope := routeevidence.ZapretTUNScope{
 		Ingress: "outside", Client: netip.MustParseAddr("fd71:4::2"),
 		Destination: netip.MustParsePrefix("2001:db8::2/128"), LocalTCP: netip.MustParseAddr("fd71:5::1"),
 	}
@@ -35,7 +36,7 @@ func TestZapretTUNEstablishedInputRequiresLiveApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := live.addZapretTUNLocalApproval(&planner.ZapretTUNForward{Scope: scope, DeviceIfIndex: 17}); err != nil {
+	if err := live.addZapretTUNLocalApproval(&routeevidence.ZapretTUNForward{Scope: scope, DeviceIfIndex: 17}); err != nil {
 		t.Fatal(err)
 	}
 	var socketApproval, establishedApproval int

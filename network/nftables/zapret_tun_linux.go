@@ -7,7 +7,8 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
 )
@@ -31,7 +32,7 @@ func ZapretTUNInputDenyHook(name string, priority int32) bool {
 		name == zapretTUNInputName && priority == zapretTUNInputDeny
 }
 
-func (b *zapretBatch) addZapretTUNDeny(scope planner.ZapretTUNScope) error {
+func (b *zapretBatch) addZapretTUNDeny(scope routeevidence.ZapretTUNScope) error {
 	const forward = "deny_retired_tun"
 	if err := b.addChain(zapretTUNInputName, unix.NF_INET_LOCAL_IN, zapretTUNInputDeny); err != nil {
 		return err
@@ -40,7 +41,7 @@ func (b *zapretBatch) addZapretTUNDeny(scope planner.ZapretTUNScope) error {
 		return err
 	}
 	name := make([]byte, unix.IFNAMSIZ)
-	copy(name, planner.ZapretTUNName)
+	copy(name, routeevidence.ZapretTUNName)
 	ingressName := make([]byte, unix.IFNAMSIZ)
 	copy(ingressName, scope.Ingress)
 	client := netip.PrefixFrom(scope.Client, scope.Client.BitLen())
@@ -74,7 +75,7 @@ func (b *zapretBatch) addZapretTUNDeny(scope planner.ZapretTUNScope) error {
 	return nil
 }
 
-func (b *zapretBatch) addZapretTUNForward(tun *planner.ZapretTUNForward) error {
+func (b *zapretBatch) addZapretTUNForward(tun *routeevidence.ZapretTUNForward) error {
 	const chain = "scoped_tun_forward"
 	if err := b.addChain(chain, unix.NF_INET_FORWARD, zapretTUNAllowPriority); err != nil {
 		return err
@@ -84,7 +85,7 @@ func (b *zapretBatch) addZapretTUNForward(tun *planner.ZapretTUNForward) error {
 	name := make([]byte, unix.IFNAMSIZ)
 	copy(name, scope.Ingress)
 	device := make([]byte, unix.IFNAMSIZ)
-	copy(device, planner.ZapretTUNName)
+	copy(device, routeevidence.ZapretTUNName)
 	for _, path := range []struct {
 		input, output   int
 		source, target  netip.Prefix
@@ -175,7 +176,7 @@ func (b *zapretBatch) addZapretTUNLocalDeny(address netip.Addr, name []byte) err
 // A stale route must not emit the synthetic source on any other interface.
 func (b *zapretBatch) addZapretTUNLocalEgress(chain string, address netip.Addr) error {
 	name := make([]byte, unix.IFNAMSIZ)
-	copy(name, planner.ZapretTUNName)
+	copy(name, routeevidence.ZapretTUNName)
 	peer := address.Next()
 	allowed := tunEndpoints(netip.PrefixFrom(address, address.BitLen()), netip.PrefixFrom(peer, peer.BitLen()))
 	allowed = append(allowed, tunMetaEq(expr.MetaKeyOIFNAME, name)...)
@@ -190,13 +191,13 @@ func (b *zapretBatch) addZapretTUNLocalEgress(chain string, address netip.Addr) 
 	return b.addRule(chain, append(toPeer, &expr.Verdict{Kind: expr.VerdictDrop}))
 }
 
-func (b *zapretBatch) addZapretTUNLocalApproval(tun *planner.ZapretTUNForward) error {
+func (b *zapretBatch) addZapretTUNLocalApproval(tun *routeevidence.ZapretTUNForward) error {
 	const chain = "scoped_tun_tcp"
 	if err := b.addChain(chain, unix.NF_INET_LOCAL_IN, zapretTUNAllowPriority); err != nil {
 		return err
 	}
 	name := make([]byte, unix.IFNAMSIZ)
-	copy(name, planner.ZapretTUNName)
+	copy(name, routeevidence.ZapretTUNName)
 	listenerPath := func() []expr.Any {
 		return append(tunTCPToListener(tun.Scope.LocalTCP, name),
 			tunMetaEq(expr.MetaKeyIIF, tunU32(uint32(tun.DeviceIfIndex)))...)

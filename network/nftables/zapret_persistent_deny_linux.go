@@ -10,7 +10,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -39,7 +40,7 @@ type PersistentZapretDeny struct {
 	checkpoint ZapretDenyCheckpoint
 }
 
-func persistentZapretDenyDraft(bootID, generation string, tun *planner.ZapretTUNScope, replies bool) ([]byte, uint32, *zapretBatch, error) {
+func persistentZapretDenyDraft(bootID, generation string, tun *routeevidence.ZapretTUNScope, replies bool) ([]byte, uint32, *zapretBatch, error) {
 	if bootID == "" || !validSHA256(generation) {
 		return nil, 0, nil, errors.New("invalid persistent Zapret deny generation")
 	}
@@ -52,7 +53,7 @@ func persistentZapretDenyDraft(bootID, generation string, tun *planner.ZapretTUN
 
 // CreatePersistentZapretDeny only creates a new table; it never changes an
 // existing one. A caller must persist the checkpoint before exposing grants.
-func CreatePersistentZapretDeny(ctx context.Context, namespace uint64, bootID, generation string, tun *planner.ZapretTUNScope, replies bool) (*PersistentZapretDeny, error) {
+func CreatePersistentZapretDeny(ctx context.Context, namespace uint64, bootID, generation string, tun *routeevidence.ZapretTUNScope, replies bool) (*PersistentZapretDeny, error) {
 	comment, chains, batch, err := persistentZapretDenyDraft(bootID, generation, tun, replies)
 	if err != nil {
 		return nil, err
@@ -72,7 +73,7 @@ func CreatePersistentZapretDeny(ctx context.Context, namespace uint64, bootID, g
 
 // ReclaimPersistentZapretDeny claims the exact orphaned table recorded by the
 // broker. The current boot and namespace are observed by the broker, not Panel.
-func ReclaimPersistentZapretDeny(ctx context.Context, namespace uint64, bootID string, prior ZapretDenyCheckpoint, tun *planner.ZapretTUNScope, replies bool) (_ *PersistentZapretDeny, failure error) {
+func ReclaimPersistentZapretDeny(ctx context.Context, namespace uint64, bootID string, prior ZapretDenyCheckpoint, tun *routeevidence.ZapretTUNScope, replies bool) (_ *PersistentZapretDeny, failure error) {
 	if prior.BootID != bootID || prior.Namespace != namespace || prior.Handle == 0 || !validSHA256(prior.RulesSHA) {
 		return nil, errors.New("retained Zapret deny checkpoint does not match this boot or namespace")
 	}
@@ -121,7 +122,7 @@ func (d *PersistentZapretDeny) Close() error { return d.table.Close() }
 // DiscardUncommittedZapretDeny cleans up a create whose ACK or subsequent
 // checkpoint was lost. The caller must hold a durable, never-leased intent
 // for this broker-generated nonce. This is not a path to reclaim an owner.
-func DiscardUncommittedZapretDeny(ctx context.Context, namespace uint64, bootID, nonce string, tun *planner.ZapretTUNScope, replies bool) error {
+func DiscardUncommittedZapretDeny(ctx context.Context, namespace uint64, bootID, nonce string, tun *routeevidence.ZapretTUNScope, replies bool) error {
 	comment, chains, _, err := persistentZapretDenyDraft(bootID, nonce, tun, replies)
 	if err != nil {
 		return err

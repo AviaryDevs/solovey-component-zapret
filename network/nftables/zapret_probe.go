@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 )
 
 // RenderZapretProbe is a compiler for the isolated namespace adapter only.
