@@ -483,16 +483,16 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	}
 	replies := selected.needsReturn()
 	tunScope := profile.tunScope(batch.TUN)
-	policy, err := z.layout.packetPolicy(ctx, batch.Validation, tunScope, replies)
+	policy, err := z.layout.packetPolicy(batch.Validation, tunScope, replies)
 	if err != nil {
 		return nil, err
 	}
-	defer policy.close()
+	managed := policy == intent.ZapretManagedLocalDirect
 	hadDeny, err := z.hasRetainedDeny(ctx, peer)
 	if err != nil {
 		return nil, err
 	}
-	egress, occupied, err := observeInstalledZapretNetwork(ctx, profile.Interface, profile.IPv6, tunScope, replies, hadDeny, policy.fw4, nil)
+	egress, occupied, err := observeInstalledZapretNetwork(ctx, profile.Interface, profile.IPv6, tunScope, replies, hadDeny, managed, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +504,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	}
 	grants := make([]zapretactivation.Grant, len(batch.Bindings))
 	facts := make([]planner.Facts, len(batch.Bindings))
-	managedEndpoints, err := managedZapretEndpoints(batch, selected, policy.managed())
+	managedEndpoints, err := managedZapretEndpoints(batch, selected, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -522,7 +522,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 		facts[i].Zapret.SystemdFamilies = &selected.Families[i]
 		facts[i].Zapret.SystemdReplyGuard = replies
 		grants[i] = zapretactivation.Grant{Request: request, StrategyRevision: selected.Intents[i].StrategyRevision, Generation: generation}
-		if policy.managed() {
+		if managed {
 			grants[i].ManagedEndpoint = managedEndpoints[i]
 		}
 	}
@@ -539,7 +539,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	}
 	var deny installedZapretDeny
 	var managedDeny *nftables.ZapretOwnedTable
-	if policy.managed() {
+	if managed {
 		managedDeny, err = z.openManagedDeny(ctx, egress.NamespaceCookie, peer)
 		deny = managedDeny
 	} else {
@@ -553,7 +553,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 			failure = errors.Join(failure, deny.Close())
 			// This attempt could not have marked any socket. Keep an inherited
 			// deny, which may still fence marks from the previous Core.
-			if !hadDeny && !policy.managed() {
+			if !hadDeny && !managed {
 				cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				if z.layout.procd() {
@@ -603,7 +603,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 		}
 	}
 	if replies || tunScope != nil && tunScope.LocalTCP.IsValid() {
-		if err := checkZapretForeignHooks(ctx, tunScope, replies, true, policy.fw4 != zapretNoFW4, table.Verify); err != nil {
+		if err := checkZapretPacketHooks(ctx, tunScope, replies, true, managed, table.Verify); err != nil {
 			return nil, err
 		}
 	}
@@ -637,7 +637,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 		return nil, errZapretSocket
 	}
 	var pinnedPeer *processevidence.MappedExecutable
-	if policy.managed() {
+	if managed {
 		pinnedPeer, err = processevidence.PinMappedExecutable(peer.PID, peer.Device, peer.Inode, peer.ExecutableDigest)
 		if err != nil {
 			return nil, err
@@ -652,7 +652,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	if err != nil {
 		return nil, err
 	}
-	if policy.managed() {
+	if managed {
 		if err := reapManagedZapretEndpoints(zapretSocketRoot, gid); err != nil {
 			return nil, err
 		}
@@ -696,8 +696,8 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	}
 	path := &installedZapretPath{ctx: authority.Context, release: release, done: make(chan struct{}), peer: peer.Revision, uid: peer.UID,
 		queue: plans[0].Queue(), enginePID: fact.PID, trace: command.Trace,
-		pending: policy.managed(),
-		grant:   zapretactivation.BatchGrant{BatchID: batch.BatchID, Bindings: grants, TUN: batch.TUN, Policy: policy.failure}}
+		pending: managed,
+		grant:   zapretactivation.BatchGrant{BatchID: batch.BatchID, Bindings: grants, TUN: batch.TUN, Policy: policy}}
 	// Observation and FD admission check the same table and queue owners.
 	// Observation never creates a lease or extends the batch lifetime.
 	path.verify = func(ctx context.Context) error {
@@ -715,7 +715,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 		_, err := nftables.ObserveZapretQueueOwner(plans[0], fact)
 		return err
 	}
-	if policy.managed() {
+	if managed {
 		var fwGeneration uint32
 		path.verifyNetwork = func(ctx context.Context) error {
 			return verifyManagedZapretNetwork(ctx, egress, table.Verify, &fwGeneration)
@@ -731,12 +731,12 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 			_ = pinnedPeer.Close()
 			authority.Release()
 			close(path.done)
-			if policy.managed() {
+			if managed {
 				z.finishManagedPath(path, retainedPeer)
 			}
 		}()
 		defer release()
-		if !policy.managed() {
+		if !managed {
 			defer deny.Close()
 		}
 		defer func() {
@@ -768,7 +768,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 						path.stopAdmission()
 						return
 					}
-					if policy.managed() {
+					if managed {
 						ctx, cancel := context.WithTimeout(path.ctx, 2*time.Second)
 						err := path.observeReadiness(ctx)
 						cancel()
