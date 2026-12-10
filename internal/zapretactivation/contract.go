@@ -12,13 +12,14 @@ import (
 	"strings"
 
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 )
 
 const (
 	SocketRoot            = "/run/solovey-ui/zapret"
 	CatalogKey            = "zapret.strategies"
 	ManagedStrategyPrefix = "ui-zapret-"
-	TUNInterface          = "svzap-tun0"
+	TUNInterface          = routeevidence.ZapretTUNName
 )
 
 // Keep operator-owned profile IDs and editable IDs in separate namespaces.
