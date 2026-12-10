@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AviaryDevs/solovey-ui/core/registry"
+	"github.com/AviaryDevs/solovey-runtime/core/registry"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 )
 

@@ -6,9 +6,9 @@ import (
 	"net/netip"
 	"reflect"
 
+	"github.com/AviaryDevs/solovey-runtime/config/diagnostics"
+	"github.com/AviaryDevs/solovey-runtime/core/registry"
 	coreprovider "github.com/AviaryDevs/solovey-ui/core/provider"
-	"github.com/AviaryDevs/solovey-ui/core/registry"
-	"github.com/AviaryDevs/solovey-ui/internal/singbox/diagnostics"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
