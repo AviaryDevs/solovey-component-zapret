@@ -3,7 +3,9 @@
 package zapretactivation
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"slices"
@@ -136,29 +138,73 @@ type Grant struct {
 	Request
 	StrategyRevision string `json:"strategyRevision"`
 	Generation       string `json:"generation"`
+	ManagedEndpoint  string `json:"managedEndpoint,omitempty"`
 }
 
 // BatchID lets the Panel retire an ambiguous acquire (lost response) without
 // retiring a different generation. A batch is private to one Core startup.
 type BatchRequest struct {
 	BatchID string `json:"batchId"`
+	// RequireManaged preserves the runtime policy across broker restarts.
+	RequireManaged bool `json:"requireManaged,omitempty"`
+	// Recovery authorizes only the same logical binding and Strategy. The
+	// broker still proves a fresh resource generation before publication.
+	Recovery []ManagedBindingIdentity `json:"recovery,omitempty"`
 	Validation
 }
 
+// A managed socket address identifies a binding, not a grant. Only the
+// broker can authorize a peer or publish a generation at that address.
+func (r BatchRequest) ManagedEndpoint(index int) string {
+	if !ValidDigest(r.BatchID) || index < 0 || index >= len(r.Bindings) {
+		return ""
+	}
+	var ordinal [8]byte
+	binary.BigEndian.PutUint64(ordinal[:], uint64(index))
+	key := append([]byte("solovey/managed-zapret/v1:"+r.BatchID), ordinal[:]...)
+	key = append(key, r.Bindings[index].OutboundRevision...)
+	digest := sha256.Sum256(key)
+	return hex.EncodeToString(digest[:])
+}
+
+func ManagedSocketPath(endpoint string) string {
+	if !ValidDigest(endpoint) {
+		return ""
+	}
+	return SocketRoot + "/m-" + endpoint
+}
+
+type ManagedBindingIdentity struct {
+	Endpoint         string `json:"endpoint"`
+	StrategyRevision string `json:"strategyRevision"`
+}
+
 type BatchGrant struct {
-	BatchID  string      `json:"batchId"`
-	Bindings []Grant     `json:"bindings"`
-	TUN      *TUNRequest `json:"tun,omitempty"`
+	BatchID  string                     `json:"batchId"`
+	Bindings []Grant                    `json:"bindings"`
+	TUN      *TUNRequest                `json:"tun,omitempty"`
+	Policy   intent.ZapretFailurePolicy `json:"failurePolicy,omitempty"`
 }
 
 type BatchIdentity struct {
 	BatchID string `json:"batchId"`
 }
 
-type Retirement = BatchIdentity
+// ManagedCommit identifies a prepared replacement. The broker checks the
+// exact generation again before admitting any socket using its endpoint.
+type ManagedCommit struct {
+	BatchID    string `json:"batchId"`
+	Generation string `json:"generation"`
+}
+
+type Retirement struct {
+	BatchID string                     `json:"batchId"`
+	Policy  intent.ZapretFailurePolicy `json:"failurePolicy,omitempty"`
+}
 
 type AppliedBinding struct {
 	Request
+	Generation       string         `json:"generation,omitempty"`
 	StrategyRevision string         `json:"strategyRevision"`
 	Queue            uint16         `json:"queue,omitempty"`
 	NativeMatches    *NativeMatches `json:"nativeMatches,omitempty"`
@@ -176,6 +222,20 @@ type Validation struct {
 	LuaSources  map[string]json.RawMessage      `json:"luaSources,omitempty"`
 	DNS         map[string][]DNSPathRequirement `json:"dns,omitempty"`
 	TUN         *TUNRequest                     `json:"tun,omitempty"`
+	// The configuration owner found a consumer outside the local Direct scope.
+	RequireStrict bool `json:"requireStrict,omitempty"`
+}
+
+func (v Validation) AllowsManagedLocalDirect() bool {
+	if v.RequireStrict || v.TUN != nil || len(v.DNS) != 0 || len(v.Bindings) == 0 {
+		return false
+	}
+	for _, binding := range v.Bindings {
+		if !binding.Outer.IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 func LuaSourceKey(id, revision string) string { return id + "/" + revision }
@@ -267,6 +327,12 @@ func (r Request) Equal(other Request) bool {
 func (g Grant) ProtectPath(want Request) (string, bool) {
 	if !g.Request.Equal(want) || !ValidDigest(want.OutboundRevision) || !ValidDigest(g.StrategyRevision) || !ValidDigest(g.Generation) {
 		return "", false
+	}
+	if g.ManagedEndpoint != "" {
+		if !want.Outer.IsZero() || !ValidDigest(g.ManagedEndpoint) {
+			return "", false
+		}
+		return ManagedSocketPath(g.ManagedEndpoint), true
 	}
 	return SocketRoot + "/z-" + g.Generation, true
 }
