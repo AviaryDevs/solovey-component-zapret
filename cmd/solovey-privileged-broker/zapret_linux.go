@@ -13,6 +13,7 @@ import (
 	"github.com/AviaryDevs/solovey-component-zapret/strategy"
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-ui/deploy/openwrt/storageauthority"
 	broker "github.com/AviaryDevs/solovey-ui/internal/ops/privilegedbroker"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 	"github.com/AviaryDevs/solovey-ui/network/planner"
@@ -20,7 +21,7 @@ import (
 )
 
 func registerInstalledZapret(ctx context.Context, server *broker.Server, transport broker.TransportMode, listeners *broker.ListenerSet) error {
-	return broker.RegisterInstalledZapret(ctx, server, transport, listeners, resolveZapretBatch)
+	return broker.RegisterInstalledZapret(ctx, server, transport, listeners, resolveZapretBatch, storageauthority.ReadProcdZapretProfile)
 }
 
 func resolveZapretBatch(inputs []json.RawMessage, requests []zapretactivation.Request, luaSources map[string]json.RawMessage, reserve func(bytes, lines int) error) (broker.InstalledZapretStrategies, error) {
