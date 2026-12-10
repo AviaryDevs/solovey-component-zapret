@@ -54,8 +54,14 @@ func observeZapretEngineSockets(plan planner.ZapretPlan, expected processevidenc
 	}
 	defer unix.Close(pidfd)
 	process, err := processevidence.Observe(expected.PID)
-	if err != nil || process.Revision != expected.Revision || !zapretPidfdAlive(pidfd) {
+	if err != nil {
+		return zapretEngineSockets{}, fmt.Errorf("observe Zapret engine process: %w", err)
+	}
+	if process.Revision != expected.Revision {
 		return zapretEngineSockets{}, errors.New("process generation for the Zapret engine changed")
+	}
+	if err := checkZapretEngineLiveness(pidfd, unix.Poll); err != nil {
+		return zapretEngineSockets{}, err
 	}
 	port, inode, err := observeZapretQueueBinding(plan.Queue())
 	if err != nil {
@@ -88,21 +94,50 @@ func observeZapretEngineSockets(plan planner.ZapretPlan, expected processevidenc
 	if result.queue.PortID == 0 || egress.IPv4Gateway.IsValid() && result.raw[0] == 0 || egress.IPv6Gateway.IsValid() && result.raw[1] == 0 {
 		return zapretEngineSockets{}, errors.New("authenticated engine for Zapret does not own the queue and required raw sockets")
 	}
-	afterPort, afterInode, err := observeZapretQueueBinding(plan.Queue())
-	if err != nil || afterPort != port || afterInode != inode || !zapretPidfdAlive(pidfd) {
-		return zapretEngineSockets{}, errors.New("queue binding for Zapret changed during observation")
+	if err := recheckZapretQueueBinding(plan.Queue(), port, inode, observeZapretQueueBinding); err != nil {
+		return zapretEngineSockets{}, err
+	}
+	if err := checkZapretEngineLiveness(pidfd, unix.Poll); err != nil {
+		return zapretEngineSockets{}, err
 	}
 	afterProcess, err := processevidence.Observe(expected.PID)
-	if err != nil || afterProcess.Revision != process.Revision || !zapretPidfdAlive(pidfd) {
+	if err != nil {
+		return zapretEngineSockets{}, fmt.Errorf("reobserve Zapret engine process: %w", err)
+	}
+	if afterProcess.Revision != process.Revision {
 		return zapretEngineSockets{}, errors.New("process for the Zapret engine changed during socket observation")
+	}
+	if err := checkZapretEngineLiveness(pidfd, unix.Poll); err != nil {
+		return zapretEngineSockets{}, err
 	}
 	result.queue.Queue, result.queue.ProcessRevision = plan.Queue(), process.Revision
 	return result, nil
 }
 
-func zapretPidfdAlive(fd int) bool {
-	n, err := unix.Poll([]unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}, 0)
-	return n == 0 && err == nil
+func checkZapretEngineLiveness(fd int, poll func([]unix.PollFd, int) (int, error)) error {
+	if fd < 0 {
+		return errors.New("pidfd for the Zapret engine is unavailable")
+	}
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	n, err := poll(fds, 0)
+	// EINTR provides no liveness evidence. Retry only the interrupted
+	// syscall, without reopening the pidfd or retrying the queue proof.
+	for retry := 0; retry < 2 && errors.Is(err, unix.EINTR); retry++ {
+		fds[0].Revents = 0
+		n, err = poll(fds, 0)
+	}
+	if err != nil {
+		return fmt.Errorf("poll Zapret engine pidfd: %w", err)
+	}
+	events := fds[0].Revents
+	switch {
+	case n == 0 && events == 0:
+		return nil
+	case n == 1 && events != 0 && events & ^int16(unix.POLLIN|unix.POLLHUP) == 0:
+		return errors.New("engine exited during Zapret socket observation")
+	default:
+		return fmt.Errorf("invalid Zapret engine pidfd observation (count=%d, events=%#x)", n, events)
+	}
 }
 
 func (s *zapretEngineSockets) observeSocket(fd int, inode, queueInode, namespace uint64, port uint32) error {
@@ -159,6 +194,20 @@ func observeZapretQueueBinding(queue uint16) (uint32, uint64, error) {
 	}
 	inode, err := zapretQueueSocketInode(netlink, port)
 	return port, inode, err
+}
+
+func recheckZapretQueueBinding(queue uint16, port uint32, inode uint64, observe func(uint16) (uint32, uint64, error)) error {
+	afterPort, afterInode, err := observe(queue)
+	if err != nil {
+		return fmt.Errorf("reobserve Zapret queue binding: %w", err)
+	}
+	if afterPort != port {
+		return errors.New("queue netlink port changed during Zapret socket observation")
+	}
+	if afterInode != inode {
+		return errors.New("queue socket inode changed during Zapret socket observation")
+	}
+	return nil
 }
 
 func readZapretQueueInventory(path string) (string, error) {
