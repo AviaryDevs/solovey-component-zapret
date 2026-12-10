@@ -13,10 +13,10 @@ import (
 	"github.com/AviaryDevs/solovey-component-zapret/strategy"
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/outbounds"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/AviaryDevs/solovey-ui/deploy/openwrt/storageauthority"
 	broker "github.com/AviaryDevs/solovey-ui/internal/ops/privilegedbroker"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	C "github.com/sagernet/sing-box/constant"
 )
 
