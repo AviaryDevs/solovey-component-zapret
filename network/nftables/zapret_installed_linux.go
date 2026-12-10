@@ -15,7 +15,8 @@ import (
 	"time"
 
 	"github.com/AviaryDevs/solovey-host/network/intent"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/google/nftables/expr"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
@@ -65,7 +66,7 @@ func CreateZapretOwnedBatch(ctx context.Context, plans []planner.ZapretPlan) (*Z
 	return CreateZapretOwnedBatchForIngress(ctx, plans, nil)
 }
 
-func CreateZapretOwnedBatchForIngress(ctx context.Context, plans []planner.ZapretPlan, tun *planner.ZapretTUNForward) (*ZapretOwnedTable, error) {
+func CreateZapretOwnedBatchForIngress(ctx context.Context, plans []planner.ZapretPlan, tun *routeevidence.ZapretTUNForward) (*ZapretOwnedTable, error) {
 	draft, err := buildZapretBatch(plans, tun)
 	if err != nil {
 		return nil, err
@@ -82,7 +83,7 @@ type zapretTableDraft struct {
 
 // CheckZapretOwnedBatchBudget serializes the intended rules against the local
 // socket limit without sending a transaction or opening a table owner.
-func CheckZapretOwnedBatchBudget(ctx context.Context, plans []planner.ZapretPlan, tun *planner.ZapretTUNForward) error {
+func CheckZapretOwnedBatchBudget(ctx context.Context, plans []planner.ZapretPlan, tun *routeevidence.ZapretTUNForward) error {
 	draft, err := buildZapretBatch(plans, tun)
 	if err != nil {
 		return err
@@ -101,7 +102,7 @@ func CheckZapretOwnedBatchBudget(ctx context.Context, plans []planner.ZapretPlan
 	return ctx.Err()
 }
 
-func buildZapretBatch(plans []planner.ZapretPlan, tun *planner.ZapretTUNForward) (zapretTableDraft, error) {
+func buildZapretBatch(plans []planner.ZapretPlan, tun *routeevidence.ZapretTUNForward) (zapretTableDraft, error) {
 	if len(plans) == 0 {
 		return zapretTableDraft{}, errors.New("missing installed Zapret allocations")
 	}
@@ -363,7 +364,7 @@ func expectZapretBatchACKs(conn *netlink.Conn, requests []netlink.Message) error
 	return nil
 }
 
-func zapretOwnedBatch(plans []planner.ZapretPlan, comment []byte, tun ...*planner.ZapretTUNForward) ([]netlink.Message, error) {
+func zapretOwnedBatch(plans []planner.ZapretPlan, comment []byte, tun ...*routeevidence.ZapretTUNForward) ([]netlink.Message, error) {
 	batch, err := newZapretBatch(planner.ZapretInstalledTable, comment)
 	if err != nil {
 		return nil, err

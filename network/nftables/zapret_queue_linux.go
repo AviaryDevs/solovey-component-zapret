@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/AviaryDevs/solovey-platform/processevidence"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"golang.org/x/sys/unix"
 )
 

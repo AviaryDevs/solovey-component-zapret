@@ -7,7 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/google/nftables/expr"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
@@ -20,7 +21,7 @@ func CreateZapretDenyTable(ctx context.Context, namespace uint64, bootID string)
 	return CreateZapretDenyTableForIngress(ctx, namespace, bootID, nil, false)
 }
 
-func CreateZapretDenyTableForIngress(ctx context.Context, namespace uint64, bootID string, tun *planner.ZapretTUNScope, replies bool) (*ZapretOwnedTable, error) {
+func CreateZapretDenyTableForIngress(ctx context.Context, namespace uint64, bootID string, tun *routeevidence.ZapretTUNScope, replies bool) (*ZapretOwnedTable, error) {
 	comment, chains := zapretDenyShape(bootID, tun, replies)
 	batch, err := buildZapretDeny(comment, nftTableFlagOwner, tun, replies)
 	if err != nil {
@@ -29,7 +30,7 @@ func CreateZapretDenyTableForIngress(ctx context.Context, namespace uint64, boot
 	return createZapretTable(ctx, namespace, planner.ZapretDenyTable, chains, comment, nftTableFlagOwner, batch.finish())
 }
 
-func buildZapretDeny(comment []byte, flags uint32, tun *planner.ZapretTUNScope, replies bool) (*zapretBatch, error) {
+func buildZapretDeny(comment []byte, flags uint32, tun *routeevidence.ZapretTUNScope, replies bool) (*zapretBatch, error) {
 	const chain = "deny_unadmitted"
 	batch, err := newZapretBatchWithFlags(planner.ZapretDenyTable, comment, flags)
 	if err != nil {
@@ -70,7 +71,7 @@ func buildZapretDeny(comment []byte, flags uint32, tun *planner.ZapretTUNScope, 
 	return batch, nil
 }
 
-func zapretDenyShape(bootID string, tun *planner.ZapretTUNScope, replies bool) ([]byte, uint32) {
+func zapretDenyShape(bootID string, tun *routeevidence.ZapretTUNScope, replies bool) ([]byte, uint32) {
 	value, chains := "deny:"+bootID, uint32(1)
 	if tun != nil {
 		value, chains = "deny-tun:"+tun.Revision(bootID), 3
@@ -106,7 +107,7 @@ func ObserveZapretDenyTable(ctx context.Context, namespace uint64, bootID string
 	return ObserveZapretDenyTableForIngress(ctx, namespace, bootID, port, expectedInode, nil, false)
 }
 
-func ObserveZapretDenyTableForIngress(ctx context.Context, namespace uint64, bootID string, port uint32, expectedInode uint64, tun *planner.ZapretTUNScope, replies bool) (_ *ZapretOwnedTable, failure error) {
+func ObserveZapretDenyTableForIngress(ctx context.Context, namespace uint64, bootID string, port uint32, expectedInode uint64, tun *routeevidence.ZapretTUNScope, replies bool) (_ *ZapretOwnedTable, failure error) {
 	inventory, err := readZapretQueueInventory("/proc/net/netlink")
 	if err != nil {
 		return nil, err

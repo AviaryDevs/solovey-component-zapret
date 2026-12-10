@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/AviaryDevs/solovey-host/network/intent"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/google/nftables/expr"
 	"golang.org/x/sys/unix"
 )
