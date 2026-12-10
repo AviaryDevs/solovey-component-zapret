@@ -14,9 +14,10 @@ import (
 	"testing"
 
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 	packetfilter "github.com/AviaryDevs/solovey-ui/network/nftables"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/google/nftables"
 )
 
@@ -76,7 +77,7 @@ func TestInstalledZapretReplyHookOrdering(t *testing.T) {
 }
 
 func TestInstalledZapretKernelTUNReservesOnlyApprovalHooks(t *testing.T) {
-	scope := &planner.ZapretTUNScope{LocalTCP: netip.MustParseAddr("192.0.2.1")}
+	scope := &routeevidence.ZapretTUNScope{LocalTCP: netip.MustParseAddr("192.0.2.1")}
 	input := func(table, name string, priority int32) *nftables.Chain {
 		return &nftables.Chain{Table: &nftables.Table{Name: table, Family: nftables.TableFamilyINet},
 			Name: name, Hooknum: nftables.ChainHookInput, Priority: nftables.ChainPriorityRef(nftables.ChainPriority(priority))}

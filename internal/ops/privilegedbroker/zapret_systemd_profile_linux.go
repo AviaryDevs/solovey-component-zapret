@@ -20,11 +20,12 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/AviaryDevs/solovey-ui/componenthost/installstate"
 	platform "github.com/AviaryDevs/solovey-ui/internal/deployment"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 	packetfilter "github.com/AviaryDevs/solovey-ui/network/nftables"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"github.com/google/nftables"
 	"golang.org/x/sys/unix"
 )
@@ -115,8 +116,8 @@ type installedZapretProfile struct {
 }
 
 type installedZapretTUN struct {
-	Inbound zapretactivation.TUNRequest `json:"inbound"`
-	Scope   planner.ZapretTUNScope      `json:"scope"`
+	Inbound zapretactivation.TUNRequest  `json:"inbound"`
+	Scope   routeevidence.ZapretTUNScope `json:"scope"`
 }
 
 var errZapretDialBinding = errors.New("selected Zapret Dial binding is incompatible with the installed egress")
@@ -164,7 +165,7 @@ func (p installedZapretProfile) verifyDialBindings(bindings []zapretactivation.R
 	return nil
 }
 
-func (p installedZapretProfile) tunScope(req *zapretactivation.TUNRequest) *planner.ZapretTUNScope {
+func (p installedZapretProfile) tunScope(req *zapretactivation.TUNRequest) *routeevidence.ZapretTUNScope {
 	if req == nil || p.TUN == nil {
 		return nil
 	}
@@ -176,7 +177,7 @@ func (p installedZapretProfile) tunScope(req *zapretactivation.TUNRequest) *plan
 var errZapretTUNProfile = errors.New("installed Zapret TUN")
 
 func (p installedZapretProfile) verifyTUN(ctx context.Context, req *zapretactivation.TUNRequest, activeID string,
-	verifyRetained func(context.Context, *planner.ZapretTUNScope) error,
+	verifyRetained func(context.Context, *routeevidence.ZapretTUNScope) error,
 ) error {
 	if req == nil {
 		return nil
@@ -205,7 +206,7 @@ func (p installedZapretProfile) verifyTUN(ctx context.Context, req *zapretactiva
 		return err
 	}
 	scope := p.tunScope(req)
-	ingress, err := planner.CheckZapretTUNScope(ctx, *scope, iface.Index)
+	ingress, err := routeevidence.CheckZapretTUNScope(ctx, *scope, iface.Index)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errZapretTUNProfile, err)
 	}
@@ -214,7 +215,7 @@ func (p installedZapretProfile) verifyTUN(ctx context.Context, req *zapretactiva
 			return fmt.Errorf("%w: %v", errZapretTUNProfile, err)
 		}
 	}
-	return planner.CheckZapretEgressAdmission(ctx, ingress)
+	return routeevidence.CheckZapretEgressAdmission(ctx, ingress)
 }
 
 var errZapretProcdProfile = errors.New("an operator-pinned procd Zapret profile is missing or invalid; verify the profile location and any selected storage mount")
@@ -401,29 +402,29 @@ func rootOwnedZapretAsset(info os.FileInfo) bool {
 	return ok && stat.Uid == 0 && info.Mode()&(os.ModeSetuid|os.ModeSetgid|0o022) == 0
 }
 
-func observeInstalledZapretNetwork(ctx context.Context, interfaceName string, ipv6 bool, tun *planner.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) (planner.ZapretEgress, []uint16, error) {
+func observeInstalledZapretNetwork(ctx context.Context, interfaceName string, ipv6 bool, tun *routeevidence.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) (routeevidence.ZapretEgress, []uint16, error) {
 	if err := checkZapretPacketHooks(ctx, tun, replies, hasDeny, stockFW4, verifyActive); err != nil {
-		return planner.ZapretEgress{}, nil, err
+		return routeevidence.ZapretEgress{}, nil, err
 	}
 	if stockFW4 {
 		if _, err := packetfilter.VerifyZapretFW4Marks(ctx, 0); err != nil {
-			return planner.ZapretEgress{}, nil, fmt.Errorf("%w: cannot verify firewall mark handling: %v", errZapretForeignHooks, err)
+			return routeevidence.ZapretEgress{}, nil, fmt.Errorf("%w: cannot verify firewall mark handling: %v", errZapretForeignHooks, err)
 		}
 	}
 	iface, err := net.InterfaceByName(interfaceName)
 	if err != nil || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-		return planner.ZapretEgress{}, nil, errors.New("the approved Zapret egress interface is unavailable")
+		return routeevidence.ZapretEgress{}, nil, errors.New("the approved Zapret egress interface is unavailable")
 	}
-	checkEgress := planner.CheckZapretEgressAdmission
+	checkEgress := routeevidence.CheckZapretEgressAdmission
 	if stockFW4 {
-		checkEgress = planner.CheckManagedZapretEgressAdmission
+		checkEgress = routeevidence.CheckManagedZapretEgressAdmission
 	}
 	if err := checkEgress(ctx, iface.Index); err != nil {
-		return planner.ZapretEgress{}, nil, err
+		return routeevidence.ZapretEgress{}, nil, err
 	}
-	egress, err := planner.ObserveZapretLinuxEgress(ctx, int32(iface.Index), true, ipv6)
+	egress, err := routeevidence.ObserveZapretLinuxEgress(ctx, int32(iface.Index), true, ipv6)
 	if err != nil {
-		return planner.ZapretEgress{}, nil, err
+		return routeevidence.ZapretEgress{}, nil, err
 	}
 	var queues []uint16
 	if table, err := os.ReadFile("/proc/net/netfilter/nfnetlink_queue"); err == nil && len(table) <= 1<<20 {
@@ -434,17 +435,17 @@ func observeInstalledZapretNetwork(ctx context.Context, interfaceName string, ip
 			}
 			queue, err := strconv.ParseUint(fields[0], 10, 16)
 			if err != nil {
-				return planner.ZapretEgress{}, nil, errors.New("NFQUEUE inventory is invalid")
+				return routeevidence.ZapretEgress{}, nil, errors.New("NFQUEUE inventory is invalid")
 			}
 			queues = append(queues, uint16(queue))
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return planner.ZapretEgress{}, nil, errors.New("NFQUEUE inventory is unavailable")
+		return routeevidence.ZapretEgress{}, nil, errors.New("NFQUEUE inventory is unavailable")
 	}
 	return egress, slices.Clip(queues), nil
 }
 
-func installedZapretFacts(request zapretactivation.Request, egress *planner.ZapretEgress, queues []uint16, serial uint32) planner.Facts {
+func installedZapretFacts(request zapretactivation.Request, egress *routeevidence.ZapretEgress, queues []uint16, serial uint32) planner.Facts {
 	return planner.Facts{HostRef: hostref.Local(), Revision: Digest([]byte(planner.ZapretSystemdBackend)),
 		CapabilityRevision: Digest([]byte(planner.ZapretSystemdBackend)), InventoryComplete: true,
 		Capability: platform.PlatformFact{Availability: platform.Available, Backend: planner.ZapretSystemdBackend},
@@ -459,7 +460,7 @@ func installedZapretFacts(request zapretactivation.Request, egress *planner.Zapr
 var errZapretReplyHook = errors.New("a foreign INPUT hook occupies the Circular reply guard; move that chain before the Zapret approval hooks")
 var errZapretForeignHooks = errors.New("foreign packet hooks conflict with the Zapret profile")
 
-func checkZapretPacketHooks(ctx context.Context, tun *planner.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) error {
+func checkZapretPacketHooks(ctx context.Context, tun *routeevidence.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) error {
 	for _, path := range []string{"/proc/net/ip_tables_names", "/proc/net/ip6_tables_names"} {
 		data, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) != 0 {
@@ -473,7 +474,7 @@ func checkZapretPacketHooks(ctx context.Context, tun *planner.ZapretTUNScope, re
 	return checkZapretHookInventory(ctx, chains, tun, replies, hasDeny, stockFW4, verifyActive)
 }
 
-func checkZapretHookInventory(ctx context.Context, chains []*nftables.Chain, tun *planner.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) error {
+func checkZapretHookInventory(ctx context.Context, chains []*nftables.Chain, tun *routeevidence.ZapretTUNScope, replies, hasDeny, stockFW4 bool, verifyActive func(context.Context) error) error {
 	if stockFW4 && (tun != nil || replies || !approvedZapretFW4Hooks(chains)) {
 		return fmt.Errorf("%w: no active, verified stock firewall4 policy for local Direct", errZapretForeignHooks)
 	}

@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 	"github.com/AviaryDevs/solovey-platform/processevidence"
+	"github.com/AviaryDevs/solovey-runtime/network/planner"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
 	"github.com/AviaryDevs/solovey-ui/network/nftables"
-	"github.com/AviaryDevs/solovey-ui/network/planner"
 	"golang.org/x/sys/unix"
 )
 
@@ -145,9 +146,9 @@ func (z *installedZapret) validate(ctx context.Context, call Request, peer PeerI
 		err = profile.verifyDialBindings(input.Bindings, 0)
 	}
 	if err == nil {
-		var verifyRetained func(context.Context, *planner.ZapretTUNScope) error
+		var verifyRetained func(context.Context, *routeevidence.ZapretTUNScope) error
 		if activeID == "" && z.deny.port != 0 {
-			verifyRetained = func(ctx context.Context, scope *planner.ZapretTUNScope) error {
+			verifyRetained = func(ctx context.Context, scope *routeevidence.ZapretTUNScope) error {
 				return z.verifyRetainedTUN(ctx, scope, selected.needsReturn())
 			}
 		}
@@ -824,7 +825,7 @@ type installedZapretDeny interface {
 
 // A new generation grants a new mark without losing denial for old marks.
 // systemd retains the owner descriptor; procd reclaims its journaled handle.
-func (z *installedZapret) openDeny(ctx context.Context, namespace uint64, peer PeerIdentity, tun *planner.ZapretTUNScope, replies bool) (installedZapretDeny, error) {
+func (z *installedZapret) openDeny(ctx context.Context, namespace uint64, peer PeerIdentity, tun *routeevidence.ZapretTUNScope, replies bool) (installedZapretDeny, error) {
 	if z.layout.procd() {
 		return z.journal.openPersistentZapretDeny(ctx, namespace, peer.Revision, tun, replies)
 	}
