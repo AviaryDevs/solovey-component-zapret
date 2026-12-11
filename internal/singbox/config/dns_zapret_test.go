@@ -2,6 +2,7 @@ package singboxconfig
 
 import (
 	"fmt"
+	"github.com/AviaryDevs/solovey-runtime/config/compatibility"
 	"reflect"
 	"strings"
 	"testing"
@@ -98,11 +99,11 @@ func TestZapretDNSCryptUnavailableDoesNotRequireAProtectedSocket(t *testing.T) {
 	if got, err := ZapretDNSRequirements(config, map[string]bool{"direct": true}); err != nil || len(got) != 0 {
 		t.Fatalf("inactive DNS demanded a socket: %v, %v", got, err)
 	}
-	if _, _, err := ProjectDNSCapabilities(config); err != nil {
+	if _, _, err := compatibility.ProjectDNSCapabilities(config); err != nil {
 		t.Fatalf("preserved inactive DNS was rejected: %v", err)
 	}
 	config = []byte(`{"dns":{"final":"history","servers":[` + plain + `,` + inactive + `]}}`)
-	if _, _, err := ProjectDNSCapabilities(config); err == nil || !strings.Contains(err.Error(), "dns_final_unavailable") {
+	if _, _, err := compatibility.ProjectDNSCapabilities(config); err == nil || !strings.Contains(err.Error(), "dns_final_unavailable") {
 		t.Fatalf("inactive DNS final silently changed: %v", err)
 	}
 }
@@ -138,7 +139,7 @@ func TestDNSBootstrapCycleRejectedWithoutChangingCandidate(t *testing.T) {
 		{"type":"https","tag":"a","server":"a.example","domain_resolver":"b"},
 		{"type":"tls","tag":"b","server":"b.example","domain_resolver":{"server":"a"}}
 	]}}`
-	projection, err := PrepareDNSUpgrade([]byte(config))
+	projection, err := compatibility.PrepareDNSUpgrade([]byte(config))
 	if err == nil || !strings.Contains(err.Error(), "dns_bootstrap_cycle") || string(projection.Candidate) != config {
 		t.Fatalf("bootstrap validation did not preserve the rejected candidate: %v", err)
 	}

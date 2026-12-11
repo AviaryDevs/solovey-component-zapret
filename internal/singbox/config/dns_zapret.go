@@ -3,6 +3,7 @@ package singboxconfig
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AviaryDevs/solovey-runtime/config/compatibility"
 	"net/netip"
 	"reflect"
 
@@ -22,37 +23,38 @@ func ValidateDialedDNSDetours(config []byte, selected map[string]bool) error {
 }
 
 func validateDialedDNSDetours(config []byte, selected map[string]bool, allowEmptyDirect bool) error {
-	var root, dns dnsObject
-	var servers []dnsObject
+	var root, dns map[string]json.RawMessage
+	var servers []map[string]json.RawMessage
 	_ = json.Unmarshal(config, &root)
 	_ = json.Unmarshal(root["dns"], &dns)
 	_ = json.Unmarshal(dns["servers"], &servers)
-	targets := make(map[string][]dnsObject)
+	targets := make(map[string][]map[string]json.RawMessage)
 	for _, section := range []string{"outbounds", "endpoints"} {
-		var rows []dnsObject
+		var rows []map[string]json.RawMessage
 		_ = json.Unmarshal(root[section], &rows)
 		for _, row := range rows {
-			if tag := dnsString(row, "tag"); tag != "" {
+			if tag := readRawString(row, "tag"); tag != "" {
 				targets[tag] = append(targets[tag], row)
 			}
 		}
 	}
 	for i, server := range servers {
-		kind, ref := dnsString(server, "type"), dnsString(server, "detour")
+		kind, ref := readRawString(server, "type"), readRawString(server, "detour")
 		if ref == "" || !zapretDialedDNS(kind) {
 			continue
 		}
 		fail := func(code, message string) error {
-			return diagnostics.FirstError([]diagnostics.Finding{dnsFailure(fmt.Sprintf("dns.servers[%d].detour", i), code, message, diagnostics.ManualRequired)})
+			return rejectDNSDetour(fmt.Sprintf("dns.servers[%d].detour", i), code, message)
 		}
 		rows := targets[ref]
 		if len(rows) != 1 {
 			return fail("dns_detour_missing", "Select one existing outbound or endpoint for this DNS transport.")
 		}
 		// Pinned Official rejects an empty Direct lazily, not on JSON decode.
-		if !allowEmptyDirect && !selected[ref] && dnsString(rows[0], "type") == C.TypeDirect {
+		if !allowEmptyDirect && !selected[ref] && readRawString(rows[0], "type") == C.TypeDirect {
 			var dial option.DialerOptions
-			if json.Unmarshal(dnsJSON(rows[0]), &dial) == nil && reflect.DeepEqual(dial, option.DialerOptions{}) {
+			encoded, _ := json.Marshal(rows[0])
+			if json.Unmarshal(encoded, &dial) == nil && reflect.DeepEqual(dial, option.DialerOptions{}) {
 				return fail("dns_detour_empty_direct", "This Core cannot use an empty Direct as an explicit DNS detour. Update the DNS transport before removing its dial settings or disabling its Zapret binding.")
 			}
 		}
@@ -78,7 +80,7 @@ func ZapretDNSRequirements(config []byte, selected map[string]bool) (map[string]
 }
 
 func zapretDNSRequirements(config []byte, selected map[string]bool, withQUIC bool) (map[string][]zapretactivation.DNSPathRequirement, error) {
-	servers, _ := dnsTransportSections(config)
+	servers, _ := compatibility.DNSTransportSections(config)
 	var requirements map[string][]zapretactivation.DNSPathRequirement
 	type packetRequirement struct {
 		outbound string
@@ -86,16 +88,16 @@ func zapretDNSRequirements(config []byte, selected map[string]bool, withQUIC boo
 	}
 	seen := make(map[packetRequirement]struct{})
 	for i, server := range servers {
-		ref := dnsString(server, "detour")
+		ref := readRawString(server, "detour")
 		if !selected[ref] {
 			continue
 		}
 		fail := func(field, code, message string) error {
-			return diagnostics.FirstError([]diagnostics.Finding{dnsFailure(fmt.Sprintf("dns.servers[%d].%s", i, field), code, message, diagnostics.ManualRequired)})
+			return rejectDNSDetour(fmt.Sprintf("dns.servers[%d].%s", i, field), code, message)
 		}
 		var need zapretactivation.DNSPathRequirement
-		kind := dnsString(server, "type")
-		ip, _ := netip.ParseAddr(dnsString(server, "server"))
+		kind := readRawString(server, "type")
+		ip, _ := netip.ParseAddr(readRawString(server, "server"))
 		switch kind {
 		case C.DNSTypeTCP, C.DNSTypeUDP:
 			need.Port = 53
@@ -110,7 +112,7 @@ func zapretDNSRequirements(config []byte, selected map[string]bool, withQUIC boo
 			if !zapretDialedDNS(kind) {
 				continue
 			}
-			endpoint, ok := dnsCryptStampEndpoint(dnsString(server, "stamp"))
+			endpoint, ok := dnsCryptStampEndpoint(readRawString(server, "stamp"))
 			if !ok {
 				return nil, fail("stamp", "dns_zapret_dnscrypt_stamp_invalid", "Select a direct DNSCrypt stamp with a resolver IP address and UDP port for the protected Direct.")
 			}
@@ -163,4 +165,11 @@ func zapretDNSRequirements(config []byte, selected map[string]bool, withQUIC boo
 		requirements[ref] = append(requirements[ref], need)
 	}
 	return requirements, nil
+}
+
+func rejectDNSDetour(path, code, message string) error {
+	return &diagnostics.Rejection{Finding: diagnostics.Finding{
+		Kind: "dns", Path: path, Code: code, Severity: diagnostics.Error,
+		Message: message, MigrationOutcome: diagnostics.ManualRequired, OperatorActionRequired: true,
+	}}
 }
