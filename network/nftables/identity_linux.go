@@ -1,14 +1,8 @@
+//go:build !minimal
+
 package nftables
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-)
-
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+import "crypto/sha256"
 
 func validSHA256(value string) bool {
 	if len(value) != sha256.Size*2 {
