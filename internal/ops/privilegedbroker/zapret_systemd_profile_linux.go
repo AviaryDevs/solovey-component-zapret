@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AviaryDevs/solovey-platform/brokerframe"
 	"io"
 	"net"
 	"net/netip"
@@ -253,7 +254,7 @@ func readInstalledZapretProfile(layout installedZapretLayout) (installedZapretPr
 	} else {
 		data, err = readZapretAsset(zapretProfilePath, 32<<10)
 	}
-	if err != nil || decodeStrict(data, &profile) != nil || profile.Schema != layout.profileSchema ||
+	if err != nil || brokerframe.DecodeStrict(data, &profile) != nil || profile.Schema != layout.profileSchema ||
 		!digestPattern.MatchString(profile.EngineDigest) {
 		if layout.procd() {
 			return installedZapretProfile{}, errZapretProcdProfile
