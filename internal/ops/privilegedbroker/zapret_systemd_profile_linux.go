@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 
+	packetfilter "github.com/AviaryDevs/solovey-component-zapret/binding/nftables"
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
 	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
@@ -26,7 +27,6 @@ import (
 	"github.com/AviaryDevs/solovey-ui/componenthost/installstate"
 	platform "github.com/AviaryDevs/solovey-ui/internal/deployment"
 	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
-	packetfilter "github.com/AviaryDevs/solovey-ui/network/nftables"
 	"github.com/google/nftables"
 	"golang.org/x/sys/unix"
 )
