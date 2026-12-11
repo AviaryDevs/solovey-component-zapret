@@ -98,11 +98,15 @@ jobs:
           go test -c -tags zapretproof -o "$RUNNER_TEMP/zapret-native-binding.test" ./binding/nftables
           guard_root="$RUNNER_TEMP/zapret-bpffs"
           mkdir -m 0700 "$guard_root"
+          engine="$(sudo mktemp -d /usr/local/lib/solovey-zapret-binding.XXXXXXXX)"
+          trap 'sudo rm -f -- "$engine/nfqws2"; sudo rmdir -- "$engine"' EXIT
+          sudo install -o root -g root -m 0755 "$RUNNER_TEMP/nfqws2-a/nfqws2" "$engine/nfqws2"
+          sudo cmp -- "$RUNNER_TEMP/nfqws2-a/nfqws2" "$engine/nfqws2"
           prove() {
             sudo unshare --mount --propagation private --net -- env \
               SOLOVEY_TEST_PARENT_NETNS="$(readlink /proc/self/ns/net)" \
               SOLOVEY_TEST_PERSISTENT_DENY=true \
-              SOLOVEY_TEST_ENGINE_ROOT="$RUNNER_TEMP/nfqws2-a" \
+              SOLOVEY_TEST_ENGINE_ROOT="$engine" \
               SOLOVEY_TEST_GUARD_ROOT="$guard_root" bash -euc '
                 test "$(readlink /proc/self/ns/net)" != "$SOLOVEY_TEST_PARENT_NETNS"
                 test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
