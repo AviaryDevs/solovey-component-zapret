@@ -17,7 +17,11 @@ assert.deepEqual(read('SOURCE_PROVENANCE.json').sourceOwners, [`${own}/strategy`
 const mod = JSON.parse(execFileSync('go', ['mod', 'edit', '-json'], {cwd: root, encoding: 'utf8'}))
 assert.equal(mod.Module.Path, own)
 assert.ok(!mod.Replace?.length, 'module source substitution is forbidden')
-assert.deepEqual(mod.Require.filter(item => item.Path.endsWith('/solovey-host')), [{Path: host, Version: 'v0.12.10'}])
+const ownerModules = [host, references['platform.module'], references['runtime.module']].sort()
+assert.ok(ownerModules.every(module => module && module.startsWith('github.com/')))
+const goOwners = mod.Require.filter(item => /\/solovey-(?:host|platform|runtime)$/.test(item.Path))
+assert.deepEqual(goOwners.map(item => item.Path).sort(), ownerModules)
+assert.ok(goOwners.every(item => !item.Indirect && /^v\d+\.\d+\.\d+$/.test(item.Version)))
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'component.json'), 'utf8'))
 assert.equal(manifest.id, 'zapret')
 assert.equal(manifest.delivery, 'in-process')
@@ -31,7 +35,7 @@ assert.match(upstream.tree, /^[a-f0-9]{40}$/)
 assert.equal(upstream.tag, 'v1.0.7')
 assert.match(upstream.archiveSHA256, /^[a-f0-9]{64}$/)
 assert.equal(upstream.license, 'MIT')
-for (const filename of ['component.json', 'manifest.go', 'lifecycle.go', 'strategy/static.go', 'binding/resolve.go', 'LICENSE', 'NOTICE', 'SOURCE_PROVENANCE.json']) {
+for (const filename of ['component.json', 'manifest.go', 'lifecycle.go', 'strategy/static.go', 'binding/resolve.go', 'binding/nftables/zapret_installed_linux.go', 'LICENSE', 'NOTICE', 'SOURCE_PROVENANCE.json']) {
   assert.ok(fs.statSync(path.join(root, filename)).isFile(), `missing source file: ${filename}`)
 }
 const source = fs.readFileSync(path.join(root, 'strategy/static.go'), 'utf8') + fs.readFileSync(path.join(root, 'binding/resolve.go'), 'utf8')

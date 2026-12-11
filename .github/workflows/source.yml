@@ -30,6 +30,14 @@ jobs:
       - run: go mod verify
       - run: go test -race -count=1 ./...
       - run: go vet ./...
+      - name: Build and test the native binding and proof fixtures
+        run: |
+          go test -race -tags zapretproof -count=1 ./binding/nftables
+          go list -deps ./binding/nftables > "$RUNNER_TEMP/native-binding-deps.txt"
+          if grep -Eq '^github\.com/(cilium/ebpf|sagernet/sing-box|AviaryDevs/(solovey-ui|solovey-backend|solovey-node))(/|$)' "$RUNNER_TEMP/native-binding-deps.txt"; then
+            echo 'Ordinary Zapret binding acquired a test-only or product dependency' >&2
+            exit 1
+          fi
 
   upstream-engine:
     runs-on: ubuntu-24.04
@@ -83,3 +91,36 @@ jobs:
               ip link set lo up
               exec "$1" -test.run "^TestPinnedEngine(ReportsMatchedNativeProfiles|RunsManagedLua|AppliesManagedLuaVerdicts|RunsManagedCircular|AppliesNativeTCPWindow)$" -test.v -test.timeout=30s
             ' _ "$RUNNER_TEMP/zapret-queue-test"
+      - name: Verify native rules, retained ownership and guarded egress
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          go test -c -tags zapretproof -o "$RUNNER_TEMP/zapret-native-binding.test" ./binding/nftables
+          guard_root="$RUNNER_TEMP/zapret-bpffs"
+          mkdir -m 0700 "$guard_root"
+          prove() {
+            sudo unshare --mount --propagation private --net -- env \
+              SOLOVEY_TEST_PARENT_NETNS="$(readlink /proc/self/ns/net)" \
+              SOLOVEY_TEST_PERSISTENT_DENY=true \
+              SOLOVEY_TEST_ENGINE_ROOT="$RUNNER_TEMP/nfqws2-a" \
+              SOLOVEY_TEST_GUARD_ROOT="$guard_root" bash -euc '
+                test "$(readlink /proc/self/ns/net)" != "$SOLOVEY_TEST_PARENT_NETNS"
+                test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+                ip link set lo up
+                test -z "$(ip route show)"
+                test -z "$(ip -6 route show default)"
+                if [[ $2 == TestZapretNativeGuardRoutedEgress ]]; then
+                  mount -t bpf bpf -o mode=0700 "$SOLOVEY_TEST_GUARD_ROOT"
+                  sysctl -w net.netfilter.nf_conntrack_acct=1
+                fi
+                exec "$1" -test.run "^$2$" -test.v -test.timeout=45s
+              ' _ "$RUNNER_TEMP/zapret-native-binding.test" "$1" | tee "$RUNNER_TEMP/$1.log"
+            grep -Fq -- "--- PASS: $1 " "$RUNNER_TEMP/$1.log"
+          }
+          sudo modprobe nf_conntrack || true
+          sudo modprobe sch_ingress || true
+          sudo modprobe cls_fw || true
+          sudo modprobe act_gact || true
+          prove TestZapretPortIntervalOnLoopback
+          prove TestZapretPersistentDenyOwner
+          prove TestZapretNativeGuardRoutedEgress

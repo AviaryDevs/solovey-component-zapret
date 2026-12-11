@@ -10,9 +10,9 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/capability"
 	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 	"github.com/AviaryDevs/solovey-runtime/network/planner"
-	"github.com/AviaryDevs/solovey-ui/internal/deployment"
 	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 )
@@ -30,7 +30,7 @@ func TestZapretReplyRulesShareOnlySelectedTCPQueue(t *testing.T) {
 	}
 	facts := planner.Facts{
 		HostRef: host, Revision: revision, CapabilityRevision: revision, InventoryComplete: true,
-		Capability: deployment.PlatformFact{Availability: deployment.Available, Backend: planner.ZapretSystemdBackend},
+		Capability: capability.Fact{Availability: capability.Available, Backend: planner.ZapretSystemdBackend},
 		Zapret: &planner.ZapretFacts{
 			OutboundRef: "direct", OutboundRevision: revision, Provider: "sing-box",
 			DirectSocket: true, SocketMark: true, NFQueue: true, ConntrackAccounting: true, EgressGuard: true,

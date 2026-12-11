@@ -19,10 +19,10 @@ import (
 
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
+	"github.com/AviaryDevs/solovey-platform/capability"
 	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 	"github.com/AviaryDevs/solovey-platform/processevidence"
 	"github.com/AviaryDevs/solovey-runtime/network/planner"
-	platform "github.com/AviaryDevs/solovey-ui/internal/deployment"
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/asm"
 	ebpflink "github.com/cilium/ebpf/link"
@@ -566,7 +566,7 @@ func testGuardPlan(t *testing.T, ifindex int, port uint16) planner.ZapretPlan {
 		Directions: []intent.PacketDirection{intent.PacketDirectionOutbound},
 	}, planner.Facts{
 		HostRef: hostref.Local(), Revision: revision, CapabilityRevision: revision, InventoryComplete: true,
-		Capability: platform.PlatformFact{Availability: platform.Available, Backend: planner.ZapretInstalledBackend},
+		Capability: capability.Fact{Availability: capability.Available, Backend: planner.ZapretInstalledBackend},
 		Zapret: &planner.ZapretFacts{
 			OutboundRef: "direct-a", OutboundRevision: revision, Provider: "sing-box",
 			DirectSocket: true, SocketMark: true, NFQueue: true, ConntrackAccounting: true, EgressGuard: true,

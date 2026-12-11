@@ -7,9 +7,10 @@ keeps the user-facing binding small and typed:
 Routing -> Egress Outbound -> ZapretBinding -> Strategy -> Network Planner
 ```
 
-The component does not own Routing, DNS, Outbounds, nftables, fw4, queue/mark
-allocation or a privileged shell. The installed Host and Product qualify the
-actual egress socket. An active binding cannot be attached to a logical group
+Runtime's Planner owns queue and mark admission. Platform supplies generic
+nftables execution and host observations. Zapret's `binding/nftables` applies
+an admitted Zapret plan using the installed broker's scoped authority. Panel
+owns the broker entrypoint and its installation and recovery contracts. An active binding cannot be attached to a logical group
 or an intermediate hop that delegates its socket to a detour. `Enabled=false`
 projects no packet-path intent. An enabled binding with a missing Strategy or
 an unavailable packet path fails closed.
