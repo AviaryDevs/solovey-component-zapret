@@ -255,7 +255,7 @@ func readInstalledZapretProfile(layout installedZapretLayout) (installedZapretPr
 		data, err = readZapretAsset(zapretProfilePath, 32<<10)
 	}
 	if err != nil || brokerframe.DecodeStrict(data, &profile) != nil || profile.Schema != layout.profileSchema ||
-		!digestPattern.MatchString(profile.EngineDigest) {
+		!validDigest(profile.EngineDigest) {
 		if layout.procd() {
 			return installedZapretProfile{}, errZapretProcdProfile
 		}

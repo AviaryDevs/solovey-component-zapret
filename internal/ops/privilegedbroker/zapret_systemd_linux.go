@@ -92,7 +92,7 @@ func RegisterInstalledZapret(ctx context.Context, server *Server, transport Tran
 
 func (z *installedZapret) observe(ctx context.Context, call Request, peer PeerIdentity) (any, error) {
 	var expected zapretactivation.BatchIdentity
-	if (z.layout.procd() && !zapretPanelPeer(peer, true)) || DecodePayload(call.Payload, &expected) != nil || !digestPattern.MatchString(expected.BatchID) {
+	if (z.layout.procd() && !zapretPanelPeer(peer, true)) || DecodePayload(call.Payload, &expected) != nil || !validDigest(expected.BatchID) {
 		return nil, Failure(CodeValidation, "invalid Zapret observation generation")
 	}
 	path := z.active
@@ -172,7 +172,7 @@ func (z *installedZapret) validate(ctx context.Context, call Request, peer PeerI
 
 func (z *installedZapret) acquire(ctx context.Context, call Request, peer PeerIdentity) (any, error) {
 	var target zapretactivation.BatchRequest
-	if err := DecodePayload(call.Payload, &target); err != nil || !digestPattern.MatchString(target.BatchID) ||
+	if err := DecodePayload(call.Payload, &target); err != nil || !validDigest(target.BatchID) ||
 		!validZapretTargets(target.Bindings) ||
 		!zapretPanelPeer(peer, z.layout.procd()) {
 		return nil, Failure(CodeValidation, "invalid installed Zapret binding or Panel identity")
@@ -226,7 +226,7 @@ func validZapretTargets(targets []zapretactivation.Request) bool {
 	seen := make(map[string]bool, len(targets))
 	for _, target := range targets {
 		if !safeIdentifier(target.OutboundRef) || !safeIdentifier(target.StrategyRef) ||
-			!digestPattern.MatchString(target.OutboundRevision) || seen[target.OutboundRef] || !target.Dial.Valid() || !target.Outer.Valid() {
+			!validDigest(target.OutboundRevision) || seen[target.OutboundRef] || !target.Dial.Valid() || !target.Outer.Valid() {
 			return false
 		}
 		seen[target.OutboundRef] = true
@@ -236,7 +236,7 @@ func validZapretTargets(targets []zapretactivation.Request) bool {
 
 func (z *installedZapret) retire(ctx context.Context, call Request, peer PeerIdentity) (any, error) {
 	var expected zapretactivation.Retirement
-	if (z.layout.procd() && !zapretPanelPeer(peer, true)) || DecodePayload(call.Payload, &expected) != nil || !digestPattern.MatchString(expected.BatchID) ||
+	if (z.layout.procd() && !zapretPanelPeer(peer, true)) || DecodePayload(call.Payload, &expected) != nil || !validDigest(expected.BatchID) ||
 		(expected.Policy != "" && (!z.layout.procd() || expected.Policy != intent.ZapretManagedLocalDirect)) {
 		return nil, Failure(CodeValidation, "invalid Zapret retirement generation")
 	}
@@ -886,7 +886,7 @@ func makeZapretSocketRoot(gid uint32, procd bool) error {
 		if !ok {
 			generation, ok = strings.CutPrefix(entry.Name(), "t-")
 		}
-		if !ok || !digestPattern.MatchString(generation) {
+		if !ok || !validDigest(generation) {
 			return errors.New("unexpected path in the Zapret socket directory")
 		}
 		path := filepath.Join(zapretSocketRoot, entry.Name())
