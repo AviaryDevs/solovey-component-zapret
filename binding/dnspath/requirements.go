@@ -1,0 +1,175 @@
+package singboxconfig
+
+import (
+	"encoding/json"
+	"fmt"
+	"github.com/AviaryDevs/solovey-runtime/config/compatibility"
+	"net/netip"
+	"reflect"
+
+	"github.com/AviaryDevs/solovey-runtime/config/diagnostics"
+	"github.com/AviaryDevs/solovey-runtime/core/registry"
+	coreprovider "github.com/AviaryDevs/solovey-ui/core/provider"
+	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/option"
+)
+
+// ValidateDialedDNSDetours checks the completed candidate without starting
+// transports. The dry Outbounds projection omits broker paths; selected names
+// denote only the Directs that would receive one after actual admission.
+func ValidateDialedDNSDetours(config []byte, selected map[string]bool) error {
+	return validateDialedDNSDetours(config, selected, coreprovider.Current().ID == "shtorm-extended")
+}
+
+func validateDialedDNSDetours(config []byte, selected map[string]bool, allowEmptyDirect bool) error {
+	var root, dns map[string]json.RawMessage
+	var servers []map[string]json.RawMessage
+	_ = json.Unmarshal(config, &root)
+	_ = json.Unmarshal(root["dns"], &dns)
+	_ = json.Unmarshal(dns["servers"], &servers)
+	targets := make(map[string][]map[string]json.RawMessage)
+	for _, section := range []string{"outbounds", "endpoints"} {
+		var rows []map[string]json.RawMessage
+		_ = json.Unmarshal(root[section], &rows)
+		for _, row := range rows {
+			if tag := readRawString(row, "tag"); tag != "" {
+				targets[tag] = append(targets[tag], row)
+			}
+		}
+	}
+	for i, server := range servers {
+		kind, ref := readRawString(server, "type"), readRawString(server, "detour")
+		if ref == "" || !zapretDialedDNS(kind) {
+			continue
+		}
+		fail := func(code, message string) error {
+			return rejectDNSDetour(fmt.Sprintf("dns.servers[%d].detour", i), code, message)
+		}
+		rows := targets[ref]
+		if len(rows) != 1 {
+			return fail("dns_detour_missing", "Select one existing outbound or endpoint for this DNS transport.")
+		}
+		// Pinned Official rejects an empty Direct lazily, not on JSON decode.
+		if !allowEmptyDirect && !selected[ref] && readRawString(rows[0], "type") == C.TypeDirect {
+			var dial option.DialerOptions
+			encoded, _ := json.Marshal(rows[0])
+			if json.Unmarshal(encoded, &dial) == nil && reflect.DeepEqual(dial, option.DialerOptions{}) {
+				return fail("dns_detour_empty_direct", "This Core cannot use an empty Direct as an explicit DNS detour. Update the DNS transport before removing its dial settings or disabling its Zapret binding.")
+			}
+		}
+	}
+	return nil
+}
+
+func zapretDialedDNS(kind string) bool {
+	switch kind {
+	case C.DNSTypeTCP, C.DNSTypeUDP, C.DNSTypeHTTPS, C.DNSTypeTLS, C.DNSTypeQUIC, C.DNSTypeHTTP3:
+		return true
+	case "sdns":
+		return registry.Resolve("dns", kind).Available()
+	default:
+		return false
+	}
+}
+
+// ZapretDNSRequirements derives requirements for existing native detours, without
+// creating DNS-specific bindings or modifying TLS, bootstrap, or DNS rules.
+func ZapretDNSRequirements(config []byte, selected map[string]bool) (map[string][]zapretactivation.DNSPathRequirement, error) {
+	return zapretDNSRequirements(config, selected, C.WithQUIC)
+}
+
+func zapretDNSRequirements(config []byte, selected map[string]bool, withQUIC bool) (map[string][]zapretactivation.DNSPathRequirement, error) {
+	servers, _ := compatibility.DNSTransportSections(config)
+	var requirements map[string][]zapretactivation.DNSPathRequirement
+	type packetRequirement struct {
+		outbound string
+		need     zapretactivation.DNSPathRequirement
+	}
+	seen := make(map[packetRequirement]struct{})
+	for i, server := range servers {
+		ref := readRawString(server, "detour")
+		if !selected[ref] {
+			continue
+		}
+		fail := func(field, code, message string) error {
+			return rejectDNSDetour(fmt.Sprintf("dns.servers[%d].%s", i, field), code, message)
+		}
+		var need zapretactivation.DNSPathRequirement
+		kind := readRawString(server, "type")
+		ip, _ := netip.ParseAddr(readRawString(server, "server"))
+		switch kind {
+		case C.DNSTypeTCP, C.DNSTypeUDP:
+			need.Port = 53
+			need.PlainUDP = kind == C.DNSTypeUDP
+		case C.DNSTypeHTTPS, C.DNSTypeHTTP3:
+			need.Port = 443
+		case C.DNSTypeTLS, C.DNSTypeQUIC:
+			need.Port = 853
+		case "sdns":
+			// Capability projection separately rejects references to inactive DNS.
+			// An inactive, preserved stamp has no socket to admit on this Core.
+			if !zapretDialedDNS(kind) {
+				continue
+			}
+			endpoint, ok := dnsCryptStampEndpoint(readRawString(server, "stamp"))
+			if !ok {
+				return nil, fail("stamp", "dns_zapret_dnscrypt_stamp_invalid", "Select a direct DNSCrypt stamp with a resolver IP address and UDP port for the protected Direct.")
+			}
+			ip = endpoint.Addr()
+			need.Port = endpoint.Port()
+			need.DatagramOnly = true
+		default:
+			return nil, fail("detour", "dns_zapret_transport_unsupported", "Select a compatible dialed DNS transport for the enabled Zapret Direct. This transport has no qualified direct packet scope.")
+		}
+		need.QUIC = kind == C.DNSTypeQUIC || kind == C.DNSTypeHTTP3
+		if need.QUIC && !withQUIC {
+			return nil, fail("detour", "dns_zapret_quic_unavailable", "This Core build does not support DoQ or DoH3.")
+		}
+		if raw, ok := server["server_port"]; ok && kind != "sdns" {
+			var override uint16
+			if json.Unmarshal(raw, &override) != nil {
+				return nil, fail("server_port", "dns_zapret_port_invalid", "Select a valid port for the protected DNS server.")
+			}
+			if override != 0 {
+				need.Port = override
+			}
+		}
+		if ip.IsValid() {
+			need.Family = zapretactivation.DNSFamilyIPv4
+			if ip.Unmap().Is6() {
+				need.Family = zapretactivation.DNSFamilyIPv6
+			}
+		} else {
+			var resolver option.DomainResolveOptions
+			if json.Unmarshal(server["domain_resolver"], &resolver) != nil || resolver.Server == "" {
+				return nil, fail("domain_resolver", "dns_zapret_bootstrap_required", "Select an explicit nonrecursive bootstrap resolver for the DNS endpoint hostname.")
+			}
+			switch C.DomainStrategy(resolver.Strategy) {
+			case C.DomainStrategyIPv4Only:
+				need.Family = zapretactivation.DNSFamilyIPv4
+			case C.DomainStrategyIPv6Only:
+				need.Family = zapretactivation.DNSFamilyIPv6
+			}
+		}
+		// Resolver authentication is a Core TLS option, not a packet admission
+		// requirement. Keep the operator's setting and the same egress scope.
+		key := packetRequirement{ref, need}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if requirements == nil {
+			requirements = make(map[string][]zapretactivation.DNSPathRequirement)
+		}
+		requirements[ref] = append(requirements[ref], need)
+	}
+	return requirements, nil
+}
+
+func rejectDNSDetour(path, code, message string) error {
+	return &diagnostics.Rejection{Finding: diagnostics.Finding{
+		Kind: "dns", Path: path, Code: code, Severity: diagnostics.Error,
+		Message: message, MigrationOutcome: diagnostics.ManualRequired, OperatorActionRequired: true,
+	}}
+}
