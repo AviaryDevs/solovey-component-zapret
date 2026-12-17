@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
         with:
           go-version-file: go.mod
@@ -30,6 +33,15 @@ jobs:
       - run: go mod verify
       - run: go test -race -count=1 ./...
       - run: go vet ./...
+      - name: Verify engine execution source history and dependencies
+        run: |
+          git merge-base --is-ancestor 415c527fd0c1ca500db44055eb7af9d5f6aad56f HEAD
+          git merge-base --is-ancestor 3d80d986df2cbc6ebd4061417fb6d8b2f524e800 HEAD
+          packages=$(go list -deps -test ./binding/engineexec)
+          if grep -Eq '^github\.com/(sagernet/sing-box|AviaryDevs/(solovey-ui|solovey-backend|solovey-node|solovey-runtime))(/|$)' <<<"$packages"; then
+            echo 'The native engine executor acquired a Core or product dependency' >&2
+            exit 1
+          fi
       - name: Build and test the native binding and proof fixtures
         run: |
           go test -race -tags zapretproof -count=1 ./binding/nftables
@@ -60,6 +72,7 @@ jobs:
       - name: Validate the component's compiled argv without packet interception
         run: |
           SOLOVEY_TEST_ENGINE_ROOT="$RUNNER_TEMP/nfqws2-a" go test -count=1 -run '^TestPinnedEngineValidatesProfiles$' -v ./strategy
+          SOLOVEY_TEST_ENGINE_ROOT="$RUNNER_TEMP/nfqws2-a" go test -count=1 -run '^TestPinnedEngineHasLifetimeABI$' -v ./binding/engineexec
       - name: Require fail-closed queue overload in a disposable namespace
         run: |
           test "$GITHUB_ACTIONS" = true
