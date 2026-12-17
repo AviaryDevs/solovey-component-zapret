@@ -1,44 +1,34 @@
-package assembly
+// Package tunprofile owns the optional installed Zapret TUN candidate rules.
+package tunprofile
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/netip"
 	"runtime"
 
-	"github.com/AviaryDevs/solovey-backend/storage/model"
-	entityinbounds "github.com/AviaryDevs/solovey-ui/internal/entities/inbounds"
-	entityoutbounds "github.com/AviaryDevs/solovey-ui/internal/entities/outbounds"
-	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
-	"github.com/sagernet/sing-tun"
-	"gorm.io/gorm"
+	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
 )
 
-func InstalledZapretTUNRequest(db *gorm.DB) (*zapretactivation.TUNRequest, error) {
-	inbounds, err := configuredInbounds(db)
-	if err != nil {
-		return nil, err
-	}
-	return installedZapretTUNRequest(inbounds, true)
+// Rejection is a bounded admission reason, distinct from a JSON decode error.
+type Rejection string
+
+func (r Rejection) Error() string { return string(r) }
+
+const (
+	invalidCandidate = Rejection("use one Linux TUN inbound with an explicit stack and IP prefix, disabled DNS, and no automatic routes or redirects")
+	missingGVisor    = Rejection("the selected Core build lacks gVisor TUN support")
+	invalidTCP       = Rejection("kernel TCP needs a usable next address in the TUN prefix and an MTU from 1280 to 1500")
+)
+
+// ProjectInstalled decodes a selected, installed Zapret candidate. The
+// consumer supplies the selected Core's build capability. The result is
+// desired state only; a broker still has to authorize the device and route.
+func ProjectInstalled(inbounds []json.RawMessage, withGVisor bool) (*Request, error) {
+	return projectInstalled(inbounds, runtime.GOOS == "linux", withGVisor)
 }
 
-func ValidateUnboundZapretTUN(db *gorm.DB) error {
-	inbounds, err := configuredInbounds(db)
-	if err != nil {
-		return err
-	}
-	_, err = installedZapretTUNRequest(inbounds, false)
-	return err
-}
-
-func configuredInbounds(db *gorm.DB) ([]json.RawMessage, error) {
-	return optionalSection(db, &model.Inbound{}, func() ([]json.RawMessage, error) {
-		return entityinbounds.GetAllConfig(db, entityinbounds.StoredUsers{})
-	})
-}
-
-func installedZapretTUNRequest(inbounds []json.RawMessage, bound bool) (*zapretactivation.TUNRequest, error) {
-	var result *zapretactivation.TUNRequest
+func projectInstalled(inbounds []json.RawMessage, linux, withGVisor bool) (*Request, error) {
+	var result *Request
 	for _, raw := range inbounds {
 		var kind struct {
 			Type      string
@@ -50,15 +40,8 @@ func installedZapretTUNRequest(inbounds []json.RawMessage, bound bool) (*zapreta
 		if kind.Type != "tun" {
 			continue
 		}
-		if !bound {
-			if kind.Interface == zapretactivation.TUNInterface {
-				return nil, fmt.Errorf("%w: remove the broker-managed TUN inbound before switching the last Zapret binding OFF", entityoutbounds.ErrZapretPacketPathUnqualified)
-			}
-			continue
-		}
-		denied := fmt.Errorf("%w: use one Linux TUN inbound with an explicit stack and IP prefix, disabled DNS, and no automatic routes or redirects", entityoutbounds.ErrZapretPacketPathUnqualified)
-		if result != nil || runtime.GOOS != "linux" {
-			return nil, denied
+		if result != nil || !linux {
+			return nil, invalidCandidate
 		}
 		var input struct {
 			Tag          string         `json:"tag"`
@@ -70,12 +53,12 @@ func installedZapretTUNRequest(inbounds []json.RawMessage, bound bool) (*zapreta
 			AutoRoute    bool           `json:"auto_route"`
 			AutoRedirect bool           `json:"auto_redirect"`
 		}
-		if json.Unmarshal(raw, &input) != nil || input.Interface != zapretactivation.TUNInterface || len(input.Address) != 1 ||
-			input.Stack == "" || input.DNS != tun.DNSModeDisabled || input.AutoRoute || input.AutoRedirect {
-			return nil, denied
+		if json.Unmarshal(raw, &input) != nil || input.Interface != routeevidence.ZapretTUNName || len(input.Address) != 1 ||
+			input.Stack == "" || input.DNS != "disabled" || input.AutoRoute || input.AutoRedirect {
+			return nil, invalidCandidate
 		}
-		if (input.Stack == "gvisor" || input.Stack == "mixed") && !tun.WithGVisor {
-			return nil, fmt.Errorf("%w: the selected Core build lacks gVisor TUN support", entityoutbounds.ErrZapretPacketPathUnqualified)
+		if (input.Stack == "gvisor" || input.Stack == "mixed") && !withGVisor {
+			return nil, missingGVisor
 		}
 		var keys map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &keys); err != nil {
@@ -85,15 +68,15 @@ func installedZapretTUNRequest(inbounds []json.RawMessage, bound bool) (*zapreta
 			switch key {
 			case "type", "tag", "interface_name", "address", "mtu", "stack", "dns_mode", "auto_route", "auto_redirect":
 			default:
-				return nil, denied
+				return nil, invalidCandidate
 			}
 		}
-		request := zapretactivation.TUNRequest{Tag: input.Tag, Address: input.Address[0], MTU: input.MTU, Stack: input.Stack}
+		request := Request{Tag: input.Tag, Address: input.Address[0], MTU: input.MTU, Stack: input.Stack}
 		if !request.Valid() {
 			if request.LocalTCPAddress().IsValid() {
-				return nil, fmt.Errorf("%w: kernel TCP needs a usable next address in the TUN prefix and an MTU from 1280 to 1500", entityoutbounds.ErrZapretPacketPathUnqualified)
+				return nil, invalidTCP
 			}
-			return nil, denied
+			return nil, invalidCandidate
 		}
 		result = &request
 	}

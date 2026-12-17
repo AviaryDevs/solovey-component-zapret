@@ -18,3 +18,10 @@ Filtered history `415c527fd0c1ca500db44055eb7af9d5f6aad56f` and relocation
 `3d80d986df2cbc6ebd4061417fb6d8b2f524e800` preserve the original authors,
 commits and bytes before adaptation. The composing broker retains its
 installed authority, peer and queue identity checks and service tests.
+
+The installed TUN candidate projection, request rules and test came from
+Solovey UI at `694f0c3149fb0169f12f671c8855f28b0cd36e59`.
+Scoped history `3b8bfe2fb7af8640acebfa0fba28b12303266384` and relocation
+`ebfca9b8475f7164171506996933e1b8fd927fd9` preserve authors, commit links and
+source bytes before adaptation. SQL hydration, the broker envelope, and device
+authority do not belong to this projection.
