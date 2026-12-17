@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/AviaryDevs/solovey-component-zapret/binding/engineexec"
 	"github.com/AviaryDevs/solovey-component-zapret/binding/nftables"
 	"github.com/AviaryDevs/solovey-host/network/intent"
 	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
@@ -55,6 +55,8 @@ type installedZapretPath struct {
 	pending       bool // Managed replacement awaits the matching Panel confirmation.
 	trace         ZapretNativeTrace
 }
+
+var errZapretManagedLuaDenied = errors.New("installed Zapret profile does not delegate managed Lua; the Host administrator must enable allowManagedLua")
 
 var errZapretCustomBlobsDenied = errors.New("the installed Zapret profile does not allow custom QUIC blobs")
 
@@ -159,9 +161,9 @@ func (z *installedZapret) validate(ctx context.Context, call Request, peer PeerI
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "installed Zapret profile validation:", err)
-		if errors.Is(err, errZapretCustomBlobsDenied) || errors.Is(err, errZapretManagedLuaDenied) || errors.Is(err, errZapretManagedLuaStart) || errors.Is(err, errZapretDialBinding) || errors.Is(err, errZapretOuterScope) ||
+		if errors.Is(err, errZapretCustomBlobsDenied) || errors.Is(err, errZapretManagedLuaDenied) || errors.Is(err, engineexec.ErrManagedLuaStart) || errors.Is(err, errZapretDialBinding) || errors.Is(err, errZapretOuterScope) ||
 			errors.Is(err, errZapretTUNProfile) || errors.Is(err, errZapretReplyAsset) || errors.Is(err, errZapretReplyHook) || errors.Is(err, errZapretDNSCoverage) ||
-			errors.Is(err, errZapretEngineIdentity) || errors.Is(err, errZapretEngineLifetime) ||
+			errors.Is(err, errZapretEngineIdentity) || errors.Is(err, engineexec.ErrLifetime) ||
 			(z.layout.procd() && (errors.Is(err, errZapretForeignHooks) || errors.Is(err, errZapretProcdProfile) || errors.Is(err, errZapretManagedScope))) || zapretCapacityFailure(err) {
 			return nil, Failure(CodeValidation, err.Error())
 		}
@@ -207,8 +209,8 @@ func (z *installedZapret) acquire(ctx context.Context, call Request, peer PeerId
 		// Only fixed, owner-classified startup errors are returned to Panel.
 		fmt.Fprintln(os.Stderr, "installed Zapret activation:", err)
 		if errors.Is(err, errZapretReplyAsset) || errors.Is(err, errZapretReplyHook) || errors.Is(err, errZapretDNSCoverage) ||
-			errors.Is(err, errZapretManagedLuaDenied) || errors.Is(err, errZapretManagedLuaStart) || errors.Is(err, errZapretUDPHopScope) ||
-			errors.Is(err, errZapretMieruPortScope) || errors.Is(err, errZapretEngineIdentity) || errors.Is(err, errZapretEngineLifetime) ||
+			errors.Is(err, errZapretManagedLuaDenied) || errors.Is(err, engineexec.ErrManagedLuaStart) || errors.Is(err, errZapretUDPHopScope) ||
+			errors.Is(err, errZapretMieruPortScope) || errors.Is(err, errZapretEngineIdentity) || errors.Is(err, engineexec.ErrLifetime) ||
 			(z.layout.procd() && (errors.Is(err, errZapretForeignHooks) || errors.Is(err, errZapretProcdProfile) || errors.Is(err, errZapretManagedScope))) || zapretCapacityFailure(err) {
 			return nil, Failure(CodeExecution, err.Error())
 		}
@@ -585,7 +587,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 	}
 	defer func() {
 		if failure != nil {
-			failure = errors.Join(failure, engine.stop())
+			failure = errors.Join(failure, engine.Stop())
 		}
 	}()
 	table, err := nftables.CreateZapretOwnedBatchForIngress(ctx, plans, tun.forwardPlan())
@@ -741,7 +743,7 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 			defer deny.Close()
 		}
 		defer func() {
-			path.stopErr = errors.Join(path.stopErr, engine.stop())
+			path.stopErr = errors.Join(path.stopErr, engine.Stop())
 			if path.stopErr != nil {
 				fmt.Fprintln(os.Stderr, "installed Zapret engine retirement:", path.stopErr)
 			}
@@ -757,9 +759,9 @@ func (z *installedZapret) prepare(ctx context.Context, batch zapretactivation.Ba
 				select {
 				case <-path.ctx.Done():
 					return
-				case <-engine.done:
+				case <-engine.Done():
 					if path.ctx.Err() == nil {
-						fmt.Fprintln(os.Stderr, "installed Zapret batch lost its engine:", engine.waitErr)
+						fmt.Fprintln(os.Stderr, "installed Zapret batch lost its engine:", engine.WaitErr())
 					}
 					path.stopAdmission()
 					return
@@ -901,7 +903,7 @@ func makeZapretSocketRoot(gid uint32, procd bool) error {
 	return nil
 }
 
-func startZapretEngine(ctx context.Context, layout installedZapretLayout, plan planner.ZapretPlan, command ZapretEngineCommand, engineDigest string) (_ *installedZapretEngine, _ processevidence.Fact, failure error) {
+func startZapretEngine(ctx context.Context, layout installedZapretLayout, plan planner.ZapretPlan, command ZapretEngineCommand, engineDigest string) (_ *engineexec.Process, _ processevidence.Fact, failure error) {
 	// Match the admitted socket's egress for generated packets. A raw
 	// send via an alternate route can fail and make nfqws2 pass the original.
 	scope, err := plan.SocketScope()
@@ -912,35 +914,17 @@ func startZapretEngine(ctx context.Context, layout installedZapretLayout, plan p
 	if scope.Egress().IPv6Gateway.IsValid() {
 		args = append(args, "--bind-fix6")
 	}
-	cmd := exec.Command(layout.enginePath(), args...)
-	cmd.Dir = layout.engineRoot
-	cmd.Env = []string{"LANG=C", "LC_ALL=C"}
-	if command.Lua != "" {
-		bundle, err := openZapretLuaBundle(command.Lua)
-		if err != nil {
-			return nil, processevidence.Fact{}, err
-		}
-		defer bundle.Close()
-		cmd.ExtraFiles = []*os.File{bundle}
-	}
-	if command.Trace != nil {
-		cmd.Stdout = command.Trace
-		cmd.WaitDelay = 250 * time.Millisecond
-	}
-	cleanupLists, err := stageZapretLists(command)
-	if err != nil {
-		return nil, processevidence.Fact{}, err
-	}
-	engine, err := launchZapretEngineProcess(ctx, cmd, cleanupLists)
+	command.Args = args
+	engine, err := engineexec.Start(ctx, layout.engineRoot, command.engineInputs(), command.Trace)
 	if err != nil {
 		return nil, processevidence.Fact{}, err
 	}
 	defer func() {
 		if failure != nil {
-			failure = errors.Join(failure, engine.stop())
+			failure = errors.Join(failure, engine.Stop())
 		}
 	}()
-	if engine.pidfd == nil {
+	if !engine.HasPIDFD() {
 		return nil, processevidence.Fact{}, errors.New("the installed Zapret engine requires a pidfd")
 	}
 	ticker := time.NewTicker(35 * time.Millisecond)
@@ -949,7 +933,7 @@ func startZapretEngine(ctx context.Context, layout installedZapretLayout, plan p
 	defer cancel()
 	var cause error
 	for {
-		fact, err := processevidence.Observe(cmd.Process.Pid)
+		fact, err := processevidence.Observe(engine.PID())
 		if err == nil && fact.ExeDigest == engineDigest {
 			if owner, err := nftables.ObserveZapretQueueOwner(plan, fact); err == nil {
 				fmt.Fprintln(os.Stdout, "installed Zapret NFQUEUE ready", strconv.Itoa(int(owner.Queue)), owner.ProcessRevision)
@@ -961,17 +945,17 @@ func startZapretEngine(ctx context.Context, layout installedZapretLayout, plan p
 			cause = err
 		}
 		select {
-		case <-engine.done:
+		case <-engine.Done():
 			if command.Lua != "" {
-				return nil, processevidence.Fact{}, errZapretManagedLuaStart
+				return nil, processevidence.Fact{}, engineexec.ErrManagedLuaStart
 			}
 			if len(command.ListFiles) != 0 {
-				return nil, processevidence.Fact{}, errZapretListStart
+				return nil, processevidence.Fact{}, engineexec.ErrListStart
 			}
-			return nil, processevidence.Fact{}, errors.Join(errors.New("pinned nfqws2 exited before binding NFQUEUE"), engine.waitErr, cause)
+			return nil, processevidence.Fact{}, errors.Join(errors.New("pinned nfqws2 exited before binding NFQUEUE"), engine.WaitErr(), cause)
 		case <-ready.Done():
 			if command.Lua != "" && ctx.Err() == nil {
-				return nil, processevidence.Fact{}, errZapretManagedLuaStart
+				return nil, processevidence.Fact{}, engineexec.ErrManagedLuaStart
 			}
 			return nil, processevidence.Fact{}, errors.Join(errors.New("pinned nfqws2 queue readiness could not be established"), cause)
 		case <-ticker.C:

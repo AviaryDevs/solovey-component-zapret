@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/AviaryDevs/solovey-component-zapret/binding/engineexec"
 	packetfilter "github.com/AviaryDevs/solovey-component-zapret/binding/nftables"
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
@@ -85,6 +86,10 @@ type ZapretEngineCommand struct {
 	Lua       string
 	ListFiles []string
 	listDir   string
+}
+
+func (c ZapretEngineCommand) engineInputs() engineexec.Inputs {
+	return engineexec.Inputs{Args: c.Args, Lua: c.Lua, ListFiles: c.ListFiles, ListDir: c.listDir}
 }
 
 func (s InstalledZapretStrategies) needsReturn() bool {
@@ -339,8 +344,8 @@ func verifyZapretEngineImage(image []byte, pinnedDigest string) error {
 	if fmt.Sprintf("%x", sha256.Sum256(image)) != pinnedDigest {
 		return errZapretEngineIdentity
 	}
-	if !hasZapretEngineLifetimeABI(image) {
-		return errZapretEngineLifetime
+	if !engineexec.HasLifetimeABI(image) {
+		return engineexec.ErrLifetime
 	}
 	return nil
 }
