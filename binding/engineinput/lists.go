@@ -1,4 +1,4 @@
-package zapretactivation
+package engineinput
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"io"
 	"maps"
 	"strings"
+
+	"github.com/AviaryDevs/solovey-component-zapret/strategy"
 )
 
 // PackedList carries data for a selected profile, not a filename. Lines
@@ -19,23 +21,23 @@ type PackedList struct {
 	Gzip  []byte `json:"gzip"`
 }
 
-// PackSelectedLists changes only the broker projection. Neither the editor,
+// PackDefinitions changes only the broker projection. Neither the editor,
 // stored definitions, export format nor strategy digests use this codec.
-func PackSelectedLists(input Validation) (Validation, error) {
-	input.Definitions = maps.Clone(input.Definitions)
-	for id, raw := range input.Definitions {
+func PackDefinitions(definitions map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	packedDefinitions := maps.Clone(definitions)
+	for id, raw := range definitions {
 		var doc map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
-			return Validation{}, errors.New("invalid selected Zapret definition")
+			return nil, errors.New("invalid selected Zapret definition")
 		}
 		var profiles []map[string]json.RawMessage
 		if err := json.Unmarshal(doc["profiles"], &profiles); err != nil {
-			return Validation{}, errors.New("invalid selected Zapret profiles")
+			return nil, errors.New("invalid selected Zapret profiles")
 		}
 		changed := false
 		for _, profile := range profiles {
 			if profile["packedLists"] != nil {
-				return Validation{}, errors.New("stored Zapret profiles cannot contain broker list input")
+				return nil, errors.New("stored Zapret profiles cannot contain broker list input")
 			}
 			lists := profile["lists"]
 			if lists == nil || bytes.Equal(lists, []byte("null")) {
@@ -43,7 +45,7 @@ func PackSelectedLists(input Validation) (Validation, error) {
 			}
 			var values map[string][]string
 			if err := json.Unmarshal(lists, &values); err != nil {
-				return Validation{}, errors.New("invalid selected Zapret lists")
+				return nil, errors.New("invalid selected Zapret lists")
 			}
 			packed := make(map[string]PackedList, len(values))
 			for kind, entries := range values {
@@ -52,13 +54,13 @@ func PackSelectedLists(input Validation) (Validation, error) {
 				}
 				value, err := packList(entries)
 				if err != nil {
-					return Validation{}, err
+					return nil, err
 				}
 				packed[kind] = value
 			}
 			payload, err := json.Marshal(packed)
 			if err != nil {
-				return Validation{}, err
+				return nil, err
 			}
 			delete(profile, "lists")
 			profile["packedLists"] = payload
@@ -69,15 +71,15 @@ func PackSelectedLists(input Validation) (Validation, error) {
 		}
 		encoded, err := json.Marshal(profiles)
 		if err != nil {
-			return Validation{}, err
+			return nil, err
 		}
 		doc["profiles"] = encoded
-		input.Definitions[id], err = json.Marshal(doc)
+		packedDefinitions[id], err = json.Marshal(doc)
 		if err != nil {
-			return Validation{}, err
+			return nil, err
 		}
 	}
-	return input, nil
+	return packedDefinitions, nil
 }
 
 func packList(entries []string) (PackedList, error) {
@@ -129,4 +131,49 @@ func (p PackedList) Expand(reserve func(bytes, lines int) error) ([]string, erro
 		return nil, errors.New("selected Zapret list stream does not match its declared content")
 	}
 	return strings.Split(string(data[:len(data)-1]), "\n"), nil
+}
+
+// DecodeStrategy reconstructs the selected profile and its reserved lists.
+// decode must enforce the caller's strict, bounded broker payload contract.
+func DecodeStrategy(raw json.RawMessage, decode func(json.RawMessage, any) error, reserve func(bytes, lines int) error) (strategy.Strategy, error) {
+	var wire struct {
+		strategy.Strategy
+		Profiles []struct {
+			strategy.Profile
+			Packed *struct {
+				HostList        *PackedList `json:"hostList,omitempty"`
+				HostListExclude *PackedList `json:"hostListExclude,omitempty"`
+				IPSet           *PackedList `json:"ipSet,omitempty"`
+				IPSetExclude    *PackedList `json:"ipSetExclude,omitempty"`
+			} `json:"packedLists,omitempty"`
+		} `json:"profiles"`
+	}
+	if err := decode(raw, &wire); err != nil {
+		return strategy.Strategy{}, err
+	}
+	wire.Strategy.Profiles = make([]strategy.Profile, 0, len(wire.Profiles))
+	for _, profile := range wire.Profiles {
+		value := profile.Profile
+		if profile.Packed != nil {
+			if value.Lists != nil {
+				return strategy.Strategy{}, errors.New("ambiguous installed Zapret list input")
+			}
+			lists := new(strategy.NativeLists)
+			for i, input := range [...]*PackedList{
+				profile.Packed.HostList, profile.Packed.HostListExclude, profile.Packed.IPSet, profile.Packed.IPSetExclude,
+			} {
+				if input == nil {
+					continue
+				}
+				entries, err := input.Expand(reserve)
+				if err != nil {
+					return strategy.Strategy{}, err
+				}
+				*([4]*[]string{&lists.HostList, &lists.HostListExclude, &lists.IPSet, &lists.IPSetExclude})[i] = entries
+			}
+			value.Lists = lists
+		}
+		wire.Strategy.Profiles = append(wire.Strategy.Profiles, value)
+	}
+	return wire.Strategy, nil
 }
