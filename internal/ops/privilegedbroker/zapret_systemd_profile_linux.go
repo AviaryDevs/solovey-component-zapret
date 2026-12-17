@@ -21,6 +21,7 @@ import (
 
 	"github.com/AviaryDevs/solovey-component-zapret/binding/engineexec"
 	packetfilter "github.com/AviaryDevs/solovey-component-zapret/binding/nftables"
+	"github.com/AviaryDevs/solovey-component-zapret/binding/tunprofile"
 	"github.com/AviaryDevs/solovey-host/hostref"
 	"github.com/AviaryDevs/solovey-host/network/intent"
 	"github.com/AviaryDevs/solovey-platform/network/routeevidence"
@@ -176,7 +177,7 @@ func (p installedZapretProfile) tunScope(req *zapretactivation.TUNRequest) *rout
 		return nil
 	}
 	scope := p.TUN.Scope
-	scope.LocalTCP = req.LocalTCPAddress()
+	scope.LocalTCP = tunprofile.Request(*req).LocalTCPAddress()
 	return &scope
 }
 
@@ -188,7 +189,7 @@ func (p installedZapretProfile) verifyTUN(ctx context.Context, req *zapretactiva
 	if req == nil {
 		return nil
 	}
-	if p.TUN == nil || !req.Valid() || !safeIdentifier(req.Tag) {
+	if p.TUN == nil || !tunprofile.Request(*req).Valid() || !safeIdentifier(req.Tag) {
 		return fmt.Errorf("%w inbound is missing or invalid", errZapretTUNProfile)
 	}
 	want, got := p.TUN.Inbound, *req
