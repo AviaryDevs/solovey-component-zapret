@@ -1,4 +1,4 @@
-//go:build linux && !minimal
+//go:build linux && !minimal && !without_zapret
 
 package privilegedbroker
 
