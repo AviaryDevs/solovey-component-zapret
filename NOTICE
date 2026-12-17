@@ -9,3 +9,12 @@ and its Lua files unmodified. No upstream code is vendored in this module.
 The Linux artifact links the separately identified Solovey NFQUEUE policy
 from packaging/nfqueue-policy.c to disable kernel fail-open on queue overload.
 The upstream source archive and its packet processing code are not modified.
+# Native engine execution
+
+The installed nfqws2 launch/stop guard, protected native lists, sealed Lua
+bundle and seal test originate in
+https://github.com/AviaryDevs/solovey-ui/tree/8e8fc19079f0ae69774f78489910d6f4d1568ef9/internal/ops/privilegedbroker.
+Filtered history `415c527fd0c1ca500db44055eb7af9d5f6aad56f` and relocation
+`3d80d986df2cbc6ebd4061417fb6d8b2f524e800` preserve the original authors,
+commits and bytes before adaptation. The composing broker retains its
+installed authority, peer and queue identity checks and service tests.

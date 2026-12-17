@@ -1,6 +1,6 @@
-//go:build linux && !minimal
+//go:build linux
 
-package privilegedbroker
+package engineexec
 
 import (
 	"bytes"
@@ -20,16 +20,16 @@ import (
 )
 
 const (
-	zapretEngineUID = 65534
-	zapretStopMode  = "--internal-stop-zapret-engine"
-	zapretGuardEnv  = "SOLOVEY_NFQ_BROKER_GUARD_FD"
+	EngineUID      = 65534
+	zapretStopMode = "--internal-stop-zapret-engine"
+	zapretGuardEnv = "SOLOVEY_NFQ_BROKER_GUARD_FD"
 )
 
-var errZapretEngineLifetime = errors.New("installed nfqws2 requires the matching Solovey engine package with broker lifetime support")
+var ErrLifetime = errors.New("installed nfqws2 requires the matching Solovey engine package with broker lifetime support")
 
-// Check the already digest-verified executable without starting it. The real
+// HasLifetimeABI checks the already digest-verified executable. The real
 // handshake is still required: an ELF note alone cannot authorize admission.
-func hasZapretEngineLifetimeABI(image []byte) bool {
+func HasLifetimeABI(image []byte) bool {
 	f, err := elf.NewFile(bytes.NewReader(image))
 	if err != nil {
 		return false
@@ -45,13 +45,13 @@ func hasZapretEngineLifetimeABI(image []byte) bool {
 		string(note[12:20]) == "Solovey\x00" && f.ByteOrder.Uint32(note[20:24]) == 1
 }
 
-// RunZapretEngineStop is the broker's one-shot child mode. The broker invokes
+// RunStop is the broker's one-shot child mode. The broker invokes
 // it with the engine's credentials and a single inherited pidfd.
-func RunZapretEngineStop(args []string) (bool, error) {
+func RunStop(args []string) (bool, error) {
 	if len(args) != 1 || args[0] != zapretStopMode {
 		return false, nil
 	}
-	if os.Getuid() != zapretEngineUID || os.Geteuid() != zapretEngineUID || os.Getegid() != zapretEngineUID {
+	if os.Getuid() != EngineUID || os.Geteuid() != EngineUID || os.Getegid() != EngineUID {
 		return true, errors.New("unexpected Zapret engine stop credentials")
 	}
 	err := unix.PidfdSendSignal(3, unix.SIGKILL, nil, 0)
@@ -61,14 +61,52 @@ func RunZapretEngineStop(args []string) (bool, error) {
 	return true, err
 }
 
-type installedZapretEngine struct {
+// Process is the lifetime handle of an admitted installed engine.
+type Process struct {
 	process *os.Process
 	pidfd   *os.File
 	done    chan struct{}
 	waitErr error // published by closing done
 }
 
-func launchZapretEngineProcess(ctx context.Context, cmd *exec.Cmd, retireLists func() error) (*installedZapretEngine, error) {
+// Start stages the compiled inputs and starts nfqws2 at the caller's admitted
+// engine root. The caller still verifies the executable digest, peer and queue.
+func Start(ctx context.Context, engineRoot string, command Inputs, trace io.Writer) (*Process, error) {
+	cmd := exec.Command(engineRoot+"/nfqws2", command.Args...)
+	cmd.Dir = engineRoot
+	cmd.Env = []string{"LANG=C", "LC_ALL=C"}
+	if command.Lua != "" {
+		bundle, err := openZapretLuaBundle(command.Lua)
+		if err != nil {
+			return nil, err
+		}
+		defer bundle.Close()
+		cmd.ExtraFiles = []*os.File{bundle}
+	}
+	if trace != nil {
+		cmd.Stdout = trace
+		cmd.WaitDelay = 250 * time.Millisecond
+	}
+	cleanup, err := stageZapretLists(command)
+	if err != nil {
+		return nil, err
+	}
+	return launchZapretEngineProcess(ctx, cmd, cleanup)
+}
+
+func (e *Process) PID() int { return e.process.Pid }
+
+func (e *Process) HasPIDFD() bool { return e.pidfd != nil }
+
+func (e *Process) Done() <-chan struct{} { return e.done }
+
+// WaitErr returns the final process error after the engine has exited.
+func (e *Process) WaitErr() error {
+	<-e.done
+	return e.waitErr
+}
+
+func launchZapretEngineProcess(ctx context.Context, cmd *exec.Cmd, retireLists func() error) (*Process, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, errors.Join(err, retireLists())
@@ -89,7 +127,7 @@ func launchZapretEngineProcess(ctx context.Context, cmd *exec.Cmd, retireLists f
 	cmd.ExtraFiles = append(cmd.ExtraFiles, child)
 	pidfd := -1
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Credential:  &syscall.Credential{Uid: zapretEngineUID, Gid: zapretEngineUID},
+		Credential:  &syscall.Credential{Uid: EngineUID, Gid: EngineUID},
 		AmbientCaps: []uintptr{unix.CAP_NET_ADMIN, unix.CAP_NET_RAW},
 		PidFD:       &pidfd,
 	}
@@ -98,7 +136,7 @@ func launchZapretEngineProcess(ctx context.Context, cmd *exec.Cmd, retireLists f
 	if err != nil {
 		return nil, errors.Join(err, watch.Close(), retireLists())
 	}
-	engine := &installedZapretEngine{process: cmd.Process, done: make(chan struct{})}
+	engine := &Process{process: cmd.Process, done: make(chan struct{})}
 	if pidfd >= 0 {
 		engine.pidfd = os.NewFile(uintptr(pidfd), "nfqws2")
 	}
@@ -120,12 +158,12 @@ func launchZapretEngineProcess(ctx context.Context, cmd *exec.Cmd, retireLists f
 		_, err = io.ReadFull(watch, ack[:])
 	}
 	if err != nil || ack[0] != 'R' || ctx.Err() != nil {
-		return nil, errors.Join(errors.New("installed nfqws2 did not confirm the broker lifetime guard"), err, ctx.Err(), watch.Close(), engine.stop())
+		return nil, errors.Join(errors.New("installed nfqws2 did not confirm the broker lifetime guard"), err, ctx.Err(), watch.Close(), engine.Stop())
 	}
 	return engine, nil
 }
 
-func (e *installedZapretEngine) stop() error {
+func (e *Process) Stop() error {
 	if e.pidfd != nil {
 		defer e.pidfd.Close()
 	}
@@ -139,7 +177,7 @@ func (e *installedZapretEngine) stop() error {
 	// A broker without CAP_KILL uses the engine's own UID and the pidfd.
 	if err := e.process.Kill(); errors.Is(err, unix.EPERM) && e.pidfd != nil {
 		stop := exec.Command("/proc/self/exe", zapretStopMode)
-		stop.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: zapretEngineUID, Gid: zapretEngineUID}}
+		stop.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: EngineUID, Gid: EngineUID}}
 		stop.ExtraFiles = []*os.File{e.pidfd}
 		if err := stop.Start(); err != nil {
 			return fmt.Errorf("start Zapret engine retirement: %w", err)

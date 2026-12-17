@@ -1,6 +1,6 @@
-//go:build linux && !minimal
+//go:build linux
 
-package privilegedbroker
+package engineexec
 
 import (
 	"errors"
