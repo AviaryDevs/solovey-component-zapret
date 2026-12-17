@@ -42,6 +42,13 @@ jobs:
             echo 'TUN profile rules must not load a Core provider or product storage' >&2
             exit 1
           fi
+      - name: Verify protected DNS path dependency boundary
+        run: |
+          packages=$(go list -deps -test ./binding/dnspath)
+          if grep -Eq '^github\.com/(sagernet/sing-box|AviaryDevs/(solovey-ui|solovey-backend|solovey-node))(/|$)' <<<"$packages"; then
+            echo 'The Zapret DNS path projection must not load a Core provider or product implementation' >&2
+            exit 1
+          fi
       - name: Verify engine input and execution history and dependencies
         run: |
           git merge-base --is-ancestor 415c527fd0c1ca500db44055eb7af9d5f6aad56f HEAD

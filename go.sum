@@ -2,8 +2,10 @@ github.com/AviaryDevs/solovey-host v0.12.12 h1:3xU45i8yj6I3iVGkKx8asmStcF9Eo2DMT
 github.com/AviaryDevs/solovey-host v0.12.12/go.mod h1:iT3hTnspkhFPNJ2W3fu41plWmM4UAOcOytUHoytXDpk=
 github.com/AviaryDevs/solovey-platform v0.3.3 h1:CiK2KOKain9GN7AR26xaIYVSxhQU1HUvpP30l7MU2EQ=
 github.com/AviaryDevs/solovey-platform v0.3.3/go.mod h1:XrZ+v/d5/yycCGf/ORv8LyamdPRLDJq7gah8yu0yV3Y=
-github.com/AviaryDevs/solovey-runtime v0.3.4 h1:i8Glumia5o93AC1K0NVxzMVGMe4ffNXI1KVVCYvRMLo=
-github.com/AviaryDevs/solovey-runtime v0.3.4/go.mod h1:1bl62fDh8yyyyXK4iu7NCNMyY9GQcu1ThF+4pYVLECQ=
+github.com/AviaryDevs/solovey-runtime v0.3.10 h1:ttI7sg/YJxc5JFwODYVYpjpF4clxqCOpMaw2BFlj+1s=
+github.com/AviaryDevs/solovey-runtime v0.3.10/go.mod h1:47MRqYorSgSpfeIodfofjgkCbb9QxkQogYh/wWghXxI=
+github.com/ameshkov/dnsstamps v1.0.3 h1:Srzik+J9mivH1alRACTbys2xOxs0lRH9qnTA7Y1OYVo=
+github.com/ameshkov/dnsstamps v1.0.3/go.mod h1:Ii3eUu73dx4Vw5O4wjzmT5+lkCwovjzaEZZ4gKyIH5A=
 github.com/cilium/ebpf v0.22.0 h1:v2ktp0roffpMOj2MMf3idtCQZOsAoC4BJbAJN+ke2bY=
 github.com/cilium/ebpf v0.22.0/go.mod h1:CDzZbe2hC5JjlDC+CY3KFCzlYwN4gbxppYM+Z10bQt4=
 github.com/go-quicktest/qt v1.101.1-0.20240301121107-c6c8733fa1e6 h1:teYtXy9B7y5lHTp8V9KPxpYRAVA7dozigQcMiBust1s=

@@ -1,43 +1,16 @@
-package singboxconfig
+package dnspath
 
 import (
+	"crypto/ed25519"
 	"fmt"
-	"github.com/AviaryDevs/solovey-runtime/config/compatibility"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/AviaryDevs/solovey-runtime/core/registry"
-	"github.com/AviaryDevs/solovey-ui/internal/zapretactivation"
+	"github.com/ameshkov/dnsstamps"
 )
 
-func TestZapretDialedDNSDetourPreflight(t *testing.T) {
-	for _, tt := range []struct {
-		name, targets, code string
-		selected, extended  bool
-	}{
-		{"removed", `[]`, "dns_detour_missing", false, false},
-		{"ambiguous", `[{"type":"direct","tag":"a"},{"type":"socks","tag":"a"}]`, "dns_detour_missing", true, false},
-		{"stale desired selection", `[]`, "dns_detour_missing", true, false},
-		{"official binding switched off", `[{"type":"direct","tag":"a","tcp_fast_open":false}]`, "dns_detour_empty_direct", false, false},
-		{"official admitted binding", `[{"type":"direct","tag":"a"}]`, "", true, false},
-		{"extended ordinary direct", `[{"type":"direct","tag":"a"}]`, "", false, true},
-		{"ordinary configured direct", `[{"type":"direct","tag":"a","connect_timeout":"5s"}]`, "", false, false},
-		{"ordinary proxy", `[{"type":"socks","tag":"a"}]`, "", false, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, kind := range []string{"https", "tcp", "udp"} {
-				config := fmt.Appendf(nil, `{"dns":{"servers":[{"type":%q,"server":"192.0.2.1","detour":"a"}]},"outbounds":%s}`, kind, tt.targets)
-				err := validateDialedDNSDetours(config, map[string]bool{"a": tt.selected}, tt.extended)
-				if tt.code == "" && err != nil || tt.code != "" && (err == nil || !strings.Contains(err.Error(), tt.code)) {
-					t.Fatalf("%s: want %q, got %v", kind, tt.code, err)
-				}
-			}
-		})
-	}
-}
-
-func TestZapretDNSRequirementsRespectExplicitTransport(t *testing.T) {
+func TestDNSRequirementsRespectExplicitTransport(t *testing.T) {
 	for _, tt := range []struct{ name, server, code string }{
 		{"unsupported", `{"type":"local","detour":"a"}`, "dns_zapret_transport_unsupported"},
 		{"no QUIC build capability", `{"type":"h3","detour":"a"}`, "dns_zapret_quic_unavailable"},
@@ -45,7 +18,7 @@ func TestZapretDNSRequirementsRespectExplicitTransport(t *testing.T) {
 		{"invalid port", `{"type":"tls","server":"2001:db8::1","server_port":70000,"detour":"a"}`, "dns_zapret_port_invalid"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := zapretDNSRequirements(fmt.Appendf(nil, `{"dns":{"servers":[%s]}}`, tt.server), map[string]bool{"a": true}, false)
+			_, err := DNSRequirements(fmt.Appendf(nil, `{"dns":{"servers":[%s]}}`, tt.server), map[string]bool{"a": true}, Capabilities{})
 			if err == nil || !strings.Contains(err.Error(), tt.code) {
 				t.Fatalf("want %q, got %v", tt.code, err)
 			}
@@ -60,28 +33,29 @@ func TestZapretDNSRequirementsRespectExplicitTransport(t *testing.T) {
 		{"type":"udp","server":"2001:db8::1","server_port":1053,"detour":"b"},
 		{"type":"https","server":"192.0.2.2"},{"type":"https","server":"192.0.2.3","detour":"proxy"}
 	]}}`)
-	got, err := zapretDNSRequirements(config, map[string]bool{"a": true, "b": true}, true)
-	want := map[string][]zapretactivation.DNSPathRequirement{
-		"a": {{Port: 443}, {Port: 853, Family: zapretactivation.DNSFamilyIPv4, QUIC: true}, {Port: 53, Family: zapretactivation.DNSFamilyIPv4}},
-		"b": {{Port: 18853, Family: zapretactivation.DNSFamilyIPv4}, {Port: 443, Family: zapretactivation.DNSFamilyIPv6, QUIC: true}, {Port: 1053, Family: zapretactivation.DNSFamilyIPv6, PlainUDP: true}},
+	got, err := DNSRequirements(config, map[string]bool{"a": true, "b": true}, Capabilities{WithQUIC: true})
+	want := map[string][]DNSPathRequirement{
+		"a": {{Port: 443}, {Port: 853, Family: DNSFamilyIPv4, QUIC: true}, {Port: 53, Family: DNSFamilyIPv4}},
+		"b": {{Port: 18853, Family: DNSFamilyIPv4}, {Port: 443, Family: DNSFamilyIPv6, QUIC: true}, {Port: 1053, Family: DNSFamilyIPv6, PlainUDP: true}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected protected DNS path requirements: %v, %v", got, err)
 	}
 }
 
-func TestZapretDNSAdmissionDoesNotChangeTLSVerification(t *testing.T) {
+func TestDNSRequirementsDoesNotChangeTLSVerification(t *testing.T) {
 	for _, kind := range []string{"tls", "https", "quic", "h3"} {
 		t.Run(kind, func(t *testing.T) {
 			selected := map[string]bool{"a": true}
 			authenticated := fmt.Appendf(nil, `{"dns":{"servers":[{"type":%q,"server":"192.0.2.3","detour":"a"}]}}`, kind)
 			operatorChoice := fmt.Appendf(nil, `{"dns":{"servers":[{"type":%q,"server":"192.0.2.3","detour":"a","tls":{"insecure":true}}]}}`, kind)
 			original := string(operatorChoice)
-			want, err := zapretDNSRequirements(authenticated, selected, true)
+			capabilities := Capabilities{WithQUIC: true}
+			want, err := DNSRequirements(authenticated, selected, capabilities)
 			if err != nil || len(want["a"]) != 1 {
 				t.Fatalf("missing packet admission requirement: %v, %v", want, err)
 			}
-			got, err := zapretDNSRequirements(operatorChoice, selected, true)
+			got, err := DNSRequirements(operatorChoice, selected, capabilities)
 			if err != nil || !reflect.DeepEqual(got, want) || string(operatorChoice) != original {
 				t.Fatalf("TLS option changed the packet scope or candidate: %v, %v", got, err)
 			}
@@ -89,58 +63,86 @@ func TestZapretDNSAdmissionDoesNotChangeTLSVerification(t *testing.T) {
 	}
 }
 
-func TestZapretDNSCryptUnavailableDoesNotRequireAProtectedSocket(t *testing.T) {
-	if registry.Resolve("dns", "sdns").Available() {
-		t.Skip("DNSCrypt is compiled into this provider")
-	}
+func TestDNSRequirementsIgnoreUnavailableDNSCrypt(t *testing.T) {
 	const inactive = `{"type":"sdns","tag":"history","stamp":"sdns://preserved","detour":"direct"}`
 	const plain = `{"type":"tcp","tag":"active","server":"192.0.2.1"}`
-	config := []byte(`{"dns":{"final":"active","servers":[` + plain + `,` + inactive + `]}}`)
-	if got, err := ZapretDNSRequirements(config, map[string]bool{"direct": true}); err != nil || len(got) != 0 {
-		t.Fatalf("inactive DNS demanded a socket: %v, %v", got, err)
-	}
-	if _, _, err := compatibility.ProjectDNSCapabilities(config); err != nil {
-		t.Fatalf("preserved inactive DNS was rejected: %v", err)
-	}
-	config = []byte(`{"dns":{"final":"history","servers":[` + plain + `,` + inactive + `]}}`)
-	if _, _, err := compatibility.ProjectDNSCapabilities(config); err == nil || !strings.Contains(err.Error(), "dns_final_unavailable") {
-		t.Fatalf("inactive DNS final silently changed: %v", err)
+	config := []byte(`{"dns":{"final":"active","servers":` + plain + "," + inactive + `]}}`)
+	if got, err := DNSRequirements(config, map[string]bool{"direct": true}, Capabilities{}); err != nil || len(got) != 0 {
+		t.Fatalf("inactive DNSCrypt demanded a socket: %v, %v", got, err)
 	}
 }
 
-func TestZapretDNSRequirementDeduplicationKeepsLargeCatalogOrder(t *testing.T) {
+func TestDNSRequirementsUsesSelectedDNSCryptStampEndpoint(t *testing.T) {
+	for _, tt := range []struct {
+		address string
+		port    uint16
+		family  DNSFamily
+	}{
+		{"192.0.2.1", 443, DNSFamilyIPv4},
+		{"[2001:db8::1]", 443, DNSFamilyIPv6},
+		{"[2001:db8::1]:8443", 8443, DNSFamilyIPv6},
+		{"[::ffff:192.0.2.1]:9443", 9443, DNSFamilyIPv4},
+	} {
+		t.Run(tt.address, func(t *testing.T) {
+			stamp := testDNSCryptStamp(tt.address)
+			config := fmt.Appendf(nil, `{"dns":{"servers":[
+				{"type":"sdns","tag":"protected","stamp":%q,"server":"192.0.2.5","server_port":53,"detour":"direct"},
+				{"type":"sdns","tag":"implicit","stamp":%q},
+				{"type":"fallback","servers":["protected","implicit"]}
+			]}}`, stamp, stamp)
+			got, err := DNSRequirements(config, map[string]bool{"direct": true}, Capabilities{DNSCrypt: true})
+			want := map[string][]DNSPathRequirement{
+				"direct": {{Port: tt.port, Family: tt.family, DatagramOnly: true}},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("DNSCrypt must use the stamp's explicit UDP scope: %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestDNSRequirementsRejectUnusableDNSCryptStamp(t *testing.T) {
+	for _, stamp := range []string{
+		"sdns://", testDNSCryptStamp("192.0.2.1:0"), testDNSCryptStamp("not-a-literal.example:8443"),
+	} {
+		config := fmt.Appendf(nil, `{"dns":{"servers":[{"type":"sdns","stamp":%q,"detour":"direct"}]}}`, stamp)
+		if _, err := DNSRequirements(config, map[string]bool{"direct": true}, Capabilities{DNSCrypt: true}); err == nil ||
+			!strings.Contains(err.Error(), "dns_zapret_dnscrypt_stamp_invalid") || strings.Contains(err.Error(), stamp) {
+			t.Fatalf("expected safe stamp diagnostic, got %v", err)
+		}
+	}
+}
+
+func TestDNSRequirementDeduplicationKeepsLargeCatalogOrder(t *testing.T) {
 	var servers []string
-	var want []zapretactivation.DNSPathRequirement
+	var want []DNSPathRequirement
 	for port := uint16(1064); port >= 1000; port-- {
 		servers = append(servers,
 			fmt.Sprintf(`{"type":"tcp","server":"192.0.2.1","server_port":%d,"detour":"a"}`, port),
 			fmt.Sprintf(`{"type":"tls","server":"192.0.2.2","server_port":%d,"detour":"a"}`, port))
-		want = append(want, zapretactivation.DNSPathRequirement{Port: port, Family: zapretactivation.DNSFamilyIPv4})
+		want = append(want, DNSPathRequirement{Port: port, Family: DNSFamilyIPv4})
 	}
 	servers = append(servers,
 		`{"type":"tcp","server":"192.0.2.1","server_port":1000,"detour":"b"}`,
 		`{"type":"udp","server":"192.0.2.1","server_port":1000,"detour":"a"}`)
 	config := fmt.Appendf(nil, `{"dns":{"servers":[%s]}}`, strings.Join(servers, ","))
-	got, err := zapretDNSRequirements(config, map[string]bool{"a": true, "b": true}, false)
+	got, err := DNSRequirements(config, map[string]bool{"a": true, "b": true}, Capabilities{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = append(want, zapretactivation.DNSPathRequirement{Port: 1000, Family: zapretactivation.DNSFamilyIPv4, PlainUDP: true})
-	if !reflect.DeepEqual(got, map[string][]zapretactivation.DNSPathRequirement{
+	want = append(want, DNSPathRequirement{Port: 1000, Family: DNSFamilyIPv4, PlainUDP: true})
+	if !reflect.DeepEqual(got, map[string][]DNSPathRequirement{
 		"a": want,
-		"b": {{Port: 1000, Family: zapretactivation.DNSFamilyIPv4}},
+		"b": {{Port: 1000, Family: DNSFamilyIPv4}},
 	}) {
 		t.Fatalf("lost packet scope or first-occurrence order: %v", got)
 	}
 }
 
-func TestDNSBootstrapCycleRejectedWithoutChangingCandidate(t *testing.T) {
-	const config = `{"dns":{"servers":[
-		{"type":"https","tag":"a","server":"a.example","domain_resolver":"b"},
-		{"type":"tls","tag":"b","server":"b.example","domain_resolver":{"server":"a"}}
-	]}}`
-	projection, err := compatibility.PrepareDNSUpgrade([]byte(config))
-	if err == nil || !strings.Contains(err.Error(), "dns_bootstrap_cycle") || string(projection.Candidate) != config {
-		t.Fatalf("bootstrap validation did not preserve the rejected candidate: %v", err)
+func testDNSCryptStamp(address string) string {
+	stamp := dnsstamps.ServerStamp{
+		Proto: dnsstamps.StampProtoTypeDNSCrypt, ServerAddrStr: address,
+		ServerPk: make([]byte, ed25519.PublicKeySize), ProviderName: "2.dnscrypt-cert.example",
 	}
+	return stamp.String()
 }
