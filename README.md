@@ -123,6 +123,11 @@ reference, preview and package formats, and authoring versus runtime limits.
 
 ## Checks
 
+`binding/tunprofile` validates the optional installed TUN candidate without
+opening a device, importing a Core provider, or accessing product storage.
+The selected Core supplies its gVisor build capability, and the composing
+broker still verifies the authorized device and route before admission.
+
 Run with Go 1.26.10 or newer and `GOWORK=off`:
 
 ```text

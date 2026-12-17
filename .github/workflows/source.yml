@@ -33,6 +33,15 @@ jobs:
       - run: go mod verify
       - run: go test -race -count=1 ./...
       - run: go vet ./...
+      - name: Verify installed TUN profile history and dependencies
+        run: |
+          git merge-base --is-ancestor 3b8bfe2fb7af8640acebfa0fba28b12303266384 HEAD
+          git merge-base --is-ancestor ebfca9b8475f7164171506996933e1b8fd927fd9 HEAD
+          packages=$(go list -deps -test ./binding/tunprofile)
+          if grep -Eq '^(gorm\.io/gorm|github\.com/(sagernet/sing-box|sagernet/sing-tun|AviaryDevs/(solovey-ui|solovey-backend|solovey-node|solovey-runtime)))(/|$)' <<<"$packages"; then
+            echo 'TUN profile rules must not load a Core provider or product storage' >&2
+            exit 1
+          fi
       - name: Verify engine input and execution history and dependencies
         run: |
           git merge-base --is-ancestor 415c527fd0c1ca500db44055eb7af9d5f6aad56f HEAD
