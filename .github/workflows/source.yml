@@ -44,8 +44,10 @@ jobs:
           fi
       - name: Verify protected DNS path dependency boundary
         run: |
+          git merge-base --is-ancestor 013443113855fd2efa8359f71ecb872caea15d5d HEAD
+          git merge-base --is-ancestor ae5d206d2d29b713bc5e181f9a2d144d2aef4e4a HEAD
           packages=$(go list -deps -test ./binding/dnspath)
-          if grep -Eq '^github\.com/(sagernet/sing-box|AviaryDevs/(solovey-ui|solovey-backend|solovey-node))(/|$)' <<<"$packages"; then
+          if grep -Eq '^github\.com/(sagernet/sing-box|AviaryDevs/(solovey-runtime/core|solovey-ui|solovey-backend|solovey-node))(/|$)' <<<"$packages"; then
             echo 'The Zapret DNS path projection must not load a Core provider or product implementation' >&2
             exit 1
           fi
