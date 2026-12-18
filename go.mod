@@ -17,7 +17,7 @@ require (
 require (
 	github.com/AviaryDevs/solovey-host v0.12.12
 	github.com/AviaryDevs/solovey-platform v0.3.3
-	github.com/AviaryDevs/solovey-runtime v0.3.10
+	github.com/AviaryDevs/solovey-runtime v0.3.12
 	github.com/cilium/ebpf v0.22.0
 	github.com/google/nftables v0.2.1-0.20240414091927-5e242ec57806
 	github.com/mdlayher/netlink v1.11.2
